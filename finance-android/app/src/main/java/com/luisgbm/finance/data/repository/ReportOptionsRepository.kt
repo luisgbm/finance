@@ -26,6 +26,10 @@ class ReportOptionsRepository @Inject constructor(private val dataStore: DataSto
         dataStore.edit { it[key(kind)] = json.encodeToString(transform(it.read(kind))) }
     }
 
+    suspend fun clear() {
+        dataStore.edit { it.clear() }
+    }
+
     private fun Preferences.read(kind: ReportKind): ReportOptions {
         val saved = this[key(kind)] ?: return ReportOptions()
         return try {

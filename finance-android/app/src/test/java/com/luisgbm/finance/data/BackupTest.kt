@@ -1,0 +1,191 @@
+package com.luisgbm.finance.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.luisgbm.finance.data.local.BackupFileReader
+import com.luisgbm.finance.data.local.FinanceDatabase
+import com.luisgbm.finance.data.local.InvalidBackupException
+import com.luisgbm.finance.data.repository.AccountRepository
+import com.luisgbm.finance.data.repository.BackupRepository
+import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.LedgerRepository
+import com.luisgbm.finance.data.repository.ReportOptionsRepository
+import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.domain.dt
+import com.luisgbm.finance.domain.model.CategoryType
+import com.luisgbm.finance.domain.model.EntryDraft
+import com.luisgbm.finance.domain.model.Movement
+import com.luisgbm.finance.domain.model.RepeatFrequency
+import com.luisgbm.finance.domain.model.RepeatRule
+import com.luisgbm.finance.domain.report.ReportKind
+import com.luisgbm.finance.domain.report.ReportOptions
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BackupTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var database: FinanceDatabase
+    private lateinit var options: ReportOptionsRepository
+    private lateinit var backups: BackupRepository
+    private lateinit var accounts: AccountRepository
+    private lateinit var ledger: LedgerRepository
+    private lateinit var schedules: ScheduleRepository
+    private lateinit var file: File
+
+    @Before
+    fun setUp() {
+        file = File(folder.root, "backup.db")
+        database = Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java).build()
+        options = ReportOptionsRepository(
+            PreferenceDataStoreFactory.create { File(folder.root, "options.preferences_pb") },
+        )
+        backups = BackupRepository(context, database, options)
+        accounts = AccountRepository(database.accountDao())
+        ledger = LedgerRepository(database, database.ledgerDao())
+        schedules = ScheduleRepository(database, database.scheduledTransactionDao(), ledger)
+    }
+
+    @After
+    fun tearDown() = database.close()
+
+    private suspend fun contents() = database.backupDao().readAll()
+
+    private suspend fun import() = backups.restore(backups.read(Uri.fromFile(file)))
+
+    private suspend fun seed() {
+        val wallet = accounts.create("Carteira ção 💰")
+        val bank = accounts.create("Bank")
+        val food = CategoryRepository(database.categoryDao()).create("Food", CategoryType.EXPENSE)
+        val expense = EntryDraft(1_250, "it's; \"quoted\"", dt("2024-01-31T10:00:00"), Movement.Transaction(wallet, food))
+        val transfer = EntryDraft(500, "", dt("2024-02-01T10:00:00"), Movement.Transfer(bank, wallet))
+        ledger.create(expense)
+        ledger.create(transfer)
+        schedules.create(transfer, null)
+        val id = schedules.create(expense, RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 3))
+        schedules.pay(id, expense)
+    }
+
+    private fun sqlite(block: SQLiteDatabase.() -> Unit) =
+        SQLiteDatabase.openOrCreateDatabase(file, null).use(block)
+
+    private fun assertRejected(message: String) = runBlocking {
+        val before = contents()
+        val error = runCatching { import() }.exceptionOrNull()
+        assertTrue("$error", error is InvalidBackupException)
+        assertEquals(message, error?.message)
+        assertEquals("nothing may change", before, contents())
+    }
+
+    @Test
+    fun `an export restores exactly what was there`() = runBlocking {
+        seed()
+        val original = contents()
+        file.writeText("a longer file that is already there".repeat(10_000))
+        backups.export(Uri.fromFile(file))
+
+        accounts.accounts.first().forEach { accounts.delete(it.id) }
+        val other = accounts.create("Created later")
+        options.update(ReportKind.CASHFLOW) { it.copy(selectedIds = setOf(other)) }
+        import()
+
+        assertEquals(original, contents())
+        assertEquals("selections of replaced accounts are forgotten", ReportOptions(), options.options(ReportKind.CASHFLOW).first())
+        val account = original.accounts.first().id
+        val newId = ledger.create(
+            EntryDraft(1, "", dt("2024-03-01T00:00:00"), Movement.Transaction(account, original.categories.first().id)),
+        )
+        assertTrue("new ids don't collide", newId > original.lastLedgerId)
+        assertTrue("no temporary copies left", context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("backup") })
+    }
+
+    @Test
+    fun `an empty database can be exported and imported`() = runBlocking {
+        backups.export(Uri.fromFile(file))
+        seed()
+        import()
+        assertTrue(contents().accounts.isEmpty())
+    }
+
+    /** Uses finance-tauri's own migration, so this fails if the two apps drift apart. */
+    private fun createTauriDatabase() = sqlite {
+        File("../../finance-tauri/src-tauri/src/migrations/0001_initial.sql").readLines()
+            .filterNot { it.trimStart().startsWith("--") }.joinToString("\n")
+            .split(";").filter { it.isNotBlank() }.forEach(::execSQL)
+        version = 1
+        execSQL("INSERT INTO accounts VALUES (3, 'Bank'), (4, 'Cash')")
+        execSQL("INSERT INTO categories VALUES (2, 'income', 'Salary')")
+        execSQL("INSERT INTO seq_tx_tr VALUES (7), (8)")
+        execSQL("INSERT INTO transactions VALUES (7, 1000, 'Pay', '2024-01-05 09:00:00.123', 3, 2)")
+        execSQL("INSERT INTO transfers VALUES (8, 3, 4, 300, '', '2024-01-06 09:00:00')")
+        execSQL(
+            "INSERT INTO scheduled_transactions VALUES (1, 'transaction', 1000, NULL, '2024-01-31 09:00:00', " +
+                "3, 2, NULL, NULL, 1, 'months', 1, 1, NULL, 1, NULL)",
+        )
+    }
+
+    @Test
+    fun `imports a finance-tauri database`() = runBlocking {
+        createTauriDatabase()
+        import()
+        assertEquals(listOf("Bank" to 700L, "Cash" to 300L), accounts.accounts.first().map { it.name to it.balance })
+        assertEquals(dt("2024-02-29T09:00:00"), schedules.schedules.first().single().nextDate)
+        val id = ledger.create(EntryDraft(1, "", dt("2024-03-01T00:00:00"), Movement.Transaction(3, 2)))
+        assertEquals(9, id)
+    }
+
+    @Test
+    fun `unusable files are rejected and change nothing`() {
+        runBlocking { seed() }
+        file.writeText("not a database")
+        assertRejected(BackupFileReader.NOT_A_BACKUP)
+
+        file.writeText("SQLite format 3\u0000 but only at the start".padEnd(5_000, 'x'))
+        assertRejected(BackupFileReader.NOT_A_BACKUP)
+
+        file.delete()
+        sqlite { execSQL("CREATE TABLE something_else (id INTEGER)") }
+        assertRejected(BackupFileReader.NOT_A_BACKUP)
+    }
+
+    @Test
+    fun `damaged rows are rejected and change nothing`() {
+        runBlocking { seed() }
+        listOf(
+            "UPDATE transactions SET date = 'yesterday'",
+            "UPDATE categories SET categorytype = 'gift'",
+            "UPDATE scheduled_transactions SET account_id = NULL",
+            "UPDATE scheduled_transactions SET repeat_interval = 0",
+            "UPDATE transactions SET account = 999",
+        ).forEach { damage ->
+            file.delete()
+            createTauriDatabase()
+            sqlite { execSQL(damage) }
+            assertRejected(BackupFileReader.DAMAGED)
+        }
+    }
+
+    @Test
+    fun `files from a newer version are rejected`() {
+        createTauriDatabase()
+        sqlite { version = FinanceDatabase.VERSION + 1 }
+        assertRejected("This file was made by a newer version of the app. Update the app first.")
+    }
+}

@@ -13,7 +13,7 @@ import androidx.room.TypeConverters
         TransferEntity::class,
         ScheduledTransactionEntity::class,
     ],
-    version = 1,
+    version = FinanceDatabase.VERSION,
 )
 @TypeConverters(Converters::class)
 abstract class FinanceDatabase : RoomDatabase() {
@@ -21,4 +21,9 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun ledgerDao(): LedgerDao
     abstract fun scheduledTransactionDao(): ScheduledTransactionDao
+    abstract fun backupDao(): BackupDao
+
+    companion object {
+        const val VERSION = 1
+    }
 }

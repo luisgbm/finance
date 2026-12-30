@@ -1,7 +1,10 @@
 package com.luisgbm.finance.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
@@ -61,8 +64,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 
 @Module
 @TestInstallIn(components = [SingletonComponent::class], replaces = [StorageModule::class])
@@ -324,6 +329,64 @@ class FinanceAppTest {
         tapIcon("Show report")
         waitFor("$9,000.00")
         screenshot("bars")
+    }
+
+    /** Answers the system file picker that is currently open. */
+    private fun pickFile(file: File) {
+        compose.waitForIdle()
+        val activity = shadowOf(compose.activity)
+        val picker = activity.nextStartedActivityForResult
+        compose.runOnUiThread {
+            activity.receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+        }
+    }
+
+    private fun waitForToast(text: String) = compose.waitUntil(10_000) {
+        compose.waitForIdle()
+        ShadowToast.getTextOfLatestToast() == text
+    }
+
+    @Test
+    fun `data can be exported and imported from settings`() {
+        seed()
+        val file = File.createTempFile("export", ".db")
+        // Leave an entry open for editing on the Home tab.
+        tap("Checking")
+        waitFor("$800.00")
+        compose.onAllNodesWithText("$800.00").onFirst().performClick()
+        waitFor("Edit Transfer")
+
+        tap("Settings")
+        waitFor("Export data")
+        screenshot("settings")
+        tap("Export data")
+        pickFile(file)
+        waitForToast("Data exported")
+
+        runBlocking { accounts.create("Added after the export") }
+        tap("Import data")
+        pickFile(file)
+        waitFor("Replace all data?")
+        compose.onNodeWithText("3 accounts, 10 categories, 60 transactions, 6 transfers", substring = true)
+            .assertIsDisplayed()
+        screenshot("import-confirmation")
+        tap("Cancel")
+        tap("Import data")
+        pickFile(file)
+        tap("Replace")
+
+        // Back on the accounts list, not on the entry that was being edited.
+        waitFor("Accounts")
+        waitFor("Savings")
+        waitForToast("Data imported")
+        compose.onNodeWithText("Added after the export").assertDoesNotExist()
+
+        tap("Settings")
+        file.writeText("holiday photo")
+        tap("Import data")
+        pickFile(file)
+        waitFor("This file isn't a Finance database.")
+        file.delete()
     }
 
     @Test

@@ -17,6 +17,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -76,8 +80,16 @@ private enum class TopLevel(val label: String, val icon: ImageVector, val graph:
 
 @Composable
 fun FinanceApp(viewModel: FinanceAppViewModel = hiltViewModel()) {
-    val navController = rememberNavController()
     val dueCount by viewModel.dueCount.collectAsStateWithLifecycle()
+    // Importing replaces all data, so navigation starts over: screens still open in any tab could
+    // otherwise show or save an entry whose id now belongs to a different one.
+    var imports by rememberSaveable { mutableIntStateOf(0) }
+    key(imports) { FinanceNavigation(dueCount, onImported = { imports++ }) }
+}
+
+@Composable
+private fun FinanceNavigation(dueCount: Int, onImported: () -> Unit) {
+    val navController = rememberNavController()
     Scaffold(bottomBar = { BottomBar(navController, dueCount) }) { padding ->
         // Only the bottom is handled here: each screen keeps itself clear of the top and sides.
         val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
@@ -89,7 +101,7 @@ fun FinanceApp(viewModel: FinanceAppViewModel = hiltViewModel()) {
             homeGraph(navController)
             scheduleGraph(navController)
             reportsGraph(navController)
-            settingsGraph(navController)
+            settingsGraph(navController, onImported)
         }
     }
 }
@@ -177,8 +189,13 @@ private fun NavGraphBuilder.reportsGraph(nav: NavController) = navigation<Report
     composable<ReportResultRoute> { ReportResultScreen(onBack = { nav.back(it) }) }
 }
 
-private fun NavGraphBuilder.settingsGraph(nav: NavController) = navigation<SettingsGraph>(SettingsRoute) {
-    composable<SettingsRoute> { SettingsScreen(onCategories = { nav.navigate(CategoriesRoute) }) }
+private fun NavGraphBuilder.settingsGraph(
+    nav: NavController,
+    onImported: () -> Unit,
+) = navigation<SettingsGraph>(SettingsRoute) {
+    composable<SettingsRoute> {
+        SettingsScreen(onCategories = { nav.navigate(CategoriesRoute) }, onImported = onImported)
+    }
     composable<CategoriesRoute> {
         CategoriesScreen(
             onBack = { nav.back(it) },

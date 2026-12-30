@@ -15,6 +15,7 @@ const val NEW_ID = 0L
 
 @Serializable data object AccountsRoute
 @Serializable data class AccountFormRoute(val id: Long = NEW_ID)
+@Serializable data class GroupFormRoute(val id: Long = NEW_ID)
 @Serializable data class LedgerRoute(val accountId: Long)
 
 /** [accountId] preselects the account of a new entry. [id] is an existing entry of the given [kind]. */

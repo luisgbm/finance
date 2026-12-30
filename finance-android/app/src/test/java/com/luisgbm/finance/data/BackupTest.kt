@@ -74,6 +74,9 @@ class BackupTest {
     private suspend fun seed() {
         val wallet = accounts.create("Carteira ção 💰")
         val bank = accounts.create("Bank")
+        val group = accounts.createGroup("Banks")
+        accounts.arrange(accounts.arrangement.first().move("account $bank", 3))
+        check(accounts.accounts.first().single { it.id == bank }.groupId == group)
         val food = CategoryRepository(database.categoryDao()).create("Food", CategoryType.EXPENSE)
         val expense = EntryDraft(1_250, "it's; \"quoted\"", dt("2024-01-31T10:00:00"), Movement.Transaction(wallet, food))
         val transfer = EntryDraft(500, "", dt("2024-02-01T10:00:00"), Movement.Transfer(bank, wallet))
@@ -154,9 +157,9 @@ class BackupTest {
         assertEquals(9, id)
     }
 
-    /** Version 1 exactly as released, from its exported schema. */
-    private fun createVersion1Database() = sqlite {
-        val schema = JSONObject(File("schemas/${FinanceDatabase::class.java.name}/1.json").readText())
+    /** An older version of the database exactly as released, from its exported schema. */
+    private fun createOldDatabase(oldVersion: Int) = sqlite {
+        val schema = JSONObject(File("schemas/${FinanceDatabase::class.java.name}/$oldVersion.json").readText())
             .getJSONObject("database")
         val tables = schema.getJSONArray("entities")
         for (i in 0 until tables.length()) {
@@ -168,33 +171,47 @@ class BackupTest {
         }
         val setup = schema.getJSONArray("setupQueries")
         for (i in 0 until setup.length()) execSQL(setup.getString(i))
-        version = 1
-        execSQL("INSERT INTO accounts VALUES (1, 'Bank'), (2, 'Cash')")
+        version = oldVersion
+        execSQL("INSERT INTO accounts VALUES (1, 'cash'), (2, 'Bank')")
         execSQL("INSERT INTO categories VALUES (1, 'income', 'Salary')")
-        execSQL("INSERT INTO transactions VALUES (1, 1000, 'Pay', '2024-01-05 09:00:00', 1, 1)")
-        execSQL("INSERT INTO transfers VALUES (2, 1, 2, 300, '', '2024-01-06 09:00:00')")
+        execSQL("INSERT INTO transactions (id, value, description, date, account, category) " +
+            "VALUES (1, 1000, 'Pay', '2024-01-05 09:00:00', 2, 1)")
+        execSQL("INSERT INTO transfers (id, origin_account, destination_account, value, description, date) " +
+            "VALUES (2, 2, 1, 300, '', '2024-01-06 09:00:00')")
     }
 
-    private val version1Balances = listOf("Bank" to 700L, "Cash" to 300L)
+    private val oldBalances = listOf("Bank" to 700L, "cash" to 300L)
 
     @Test
-    fun `updating the app keeps the data of version 1`() = runBlocking {
-        createVersion1Database()
-        val upgraded = Room.databaseBuilder(context, FinanceDatabase::class.java, file.path).build()
-        try {
-            val all = AccountRepository(upgraded.accountDao()).accounts.first()
-            assertEquals(version1Balances, all.map { it.name to it.balance })
-            assertTrue(upgraded.backupDao().readAll().run { transactions.none { it.pending } && transfers.none { it.pending } })
-        } finally {
-            upgraded.close()
+    fun `updating the app keeps the data of every older version`() = runBlocking {
+        for (oldVersion in 1 until FinanceDatabase.VERSION) {
+            file.delete()
+            createOldDatabase(oldVersion)
+            val upgraded = FinanceDatabase.open(context, file.path)
+            try {
+                val repository = AccountRepository(upgraded.accountDao())
+                assertEquals(oldBalances, repository.accounts.first().map { it.name to it.balance })
+                val contents = upgraded.backupDao().readAll()
+                assertTrue(contents.transactions.none { it.pending } && contents.transfers.none { it.pending })
+
+                val group = repository.createGroup("Group")
+                repository.arrange(repository.arrangement.first().move("account 2", 3))
+                repository.deleteGroup(group)
+                assertEquals("accounts outlive their group", oldBalances.toSet(), repository.accounts.first().map { it.name to it.balance }.toSet())
+            } finally {
+                upgraded.close()
+            }
         }
     }
 
     @Test
-    fun `imports a file exported by version 1`() = runBlocking {
-        createVersion1Database()
-        import()
-        assertEquals(version1Balances, accounts.accounts.first().map { it.name to it.balance })
+    fun `imports files exported by every older version`() = runBlocking {
+        for (oldVersion in 1 until FinanceDatabase.VERSION) {
+            file.delete()
+            createOldDatabase(oldVersion)
+            import()
+            assertEquals(oldBalances, accounts.accounts.first().map { it.name to it.balance })
+        }
     }
 
     @Test

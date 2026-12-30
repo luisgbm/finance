@@ -44,6 +44,7 @@ import com.luisgbm.finance.domain.TimeTicker
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.ui.accounts.AccountFormScreen
 import com.luisgbm.finance.ui.accounts.AccountsScreen
+import com.luisgbm.finance.ui.accounts.GroupFormScreen
 import com.luisgbm.finance.ui.categories.CategoriesScreen
 import com.luisgbm.finance.ui.categories.CategoryFormScreen
 import com.luisgbm.finance.ui.reports.ReportOptionsScreen
@@ -145,10 +146,13 @@ private fun NavGraphBuilder.homeGraph(nav: NavController) = navigation<HomeGraph
     composable<AccountsRoute> {
         AccountsScreen(
             onOpen = { nav.navigate(LedgerRoute(it)) },
-            onAdd = { nav.navigate(AccountFormRoute()) },
-            onEdit = { nav.navigate(AccountFormRoute(it)) },
+            onAddAccount = { nav.navigate(AccountFormRoute()) },
+            onAddGroup = { nav.navigate(GroupFormRoute()) },
+            onEditAccount = { nav.navigate(AccountFormRoute(it)) },
+            onEditGroup = { nav.navigate(GroupFormRoute(it)) },
         )
     }
+    composable<GroupFormRoute> { GroupFormScreen(onBack = { nav.back(it) }) }
     composable<AccountFormRoute> { AccountFormScreen(onBack = { nav.back(it) }) }
     composable<LedgerRoute> {
         LedgerScreen(

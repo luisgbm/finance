@@ -7,6 +7,7 @@ import androidx.room.Transaction
 
 /** Everything the user has recorded. */
 data class DatabaseContents(
+    val groups: List<AccountGroupEntity>,
     val accounts: List<AccountEntity>,
     val categories: List<CategoryEntity>,
     val transactions: List<TransactionEntity>,
@@ -20,7 +21,7 @@ data class DatabaseContents(
 abstract class BackupDao {
     @Transaction
     open suspend fun readAll() = DatabaseContents(
-        accounts(), categories(), transactions(), transfers(), schedules(), lastLedgerId(),
+        groups(), accounts(), categories(), transactions(), transfers(), schedules(), lastLedgerId(),
     )
 
     /** Swaps the whole database for [contents], or changes nothing if any of it is rejected. */
@@ -28,8 +29,10 @@ abstract class BackupDao {
     open suspend fun replaceAll(contents: DatabaseContents) {
         // Transactions, transfers and schedules cascade.
         deleteAccounts()
+        deleteGroups()
         deleteCategories()
         deleteLedgerIds()
+        insertGroups(contents.groups)
         insertAccounts(contents.accounts)
         insertCategories(contents.categories)
         insertTransactions(contents.transactions)
@@ -38,6 +41,9 @@ abstract class BackupDao {
         // New ids continue after the highest one present.
         if (contents.lastLedgerId > 0) insertLedgerId(LedgerSequenceEntity(contents.lastLedgerId))
     }
+
+    @Query("SELECT * FROM account_groups")
+    protected abstract suspend fun groups(): List<AccountGroupEntity>
 
     @Query("SELECT * FROM accounts")
     protected abstract suspend fun accounts(): List<AccountEntity>
@@ -60,11 +66,17 @@ abstract class BackupDao {
     @Query("DELETE FROM accounts")
     protected abstract suspend fun deleteAccounts()
 
+    @Query("DELETE FROM account_groups")
+    protected abstract suspend fun deleteGroups()
+
     @Query("DELETE FROM categories")
     protected abstract suspend fun deleteCategories()
 
     @Query("DELETE FROM seq_tx_tr")
     protected abstract suspend fun deleteLedgerIds()
+
+    @Insert
+    protected abstract suspend fun insertGroups(groups: List<AccountGroupEntity>)
 
     @Insert
     protected abstract suspend fun insertAccounts(accounts: List<AccountEntity>)

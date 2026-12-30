@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,11 +20,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -60,7 +64,9 @@ import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -170,7 +176,8 @@ class FinanceAppTest {
     @Test
     fun `starting from nothing, records an expense`() {
         waitFor("No accounts yet. Tap + to add your first one.")
-        tapIcon("New account")
+        tapIcon("Add")
+        tap("New account")
         tapIcon("Save")
         compose.onNodeWithText("Account name is required").assertIsDisplayed()
         type("Account Name", "Wallet")
@@ -214,7 +221,7 @@ class FinanceAppTest {
             val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemBars(), bars).build()
             ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)
         }
-        val title = compose.onNodeWithText("Accounts").fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Net worth").fetchSemanticsNode().boundsInRoot
         assertTrue("title top is ${title.top}", title.top >= bars.top)
         assertTrue("title left is ${title.left}", title.left >= bars.left)
         val content = compose.onNodeWithText("No accounts yet", substring = true).fetchSemanticsNode().boundsInRoot
@@ -333,6 +340,81 @@ class FinanceAppTest {
         screenshot("bars")
     }
 
+    private fun y(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center.y
+
+    /** Drags by the handle until the row is just past the middle of [target]. */
+    private fun drag(name: String, target: String) {
+        val handle = compose.onNodeWithTag("drag $name", useUnmergedTree = true)
+        val distance = y(target) - handle.fetchSemanticsNode().boundsInRoot.center.y
+        handle.performTouchInput { down(center) }
+        repeat(20) {
+            handle.performTouchInput { moveBy(Offset(0f, distance * 1.1f / 20)) }
+            compose.waitForIdle()
+        }
+        screenshot("dragging-${name.lowercase()}")
+        handle.performTouchInput { up() }
+        compose.waitForIdle()
+    }
+
+    /** Picks a row up and puts it back, moving only enough to start a drag. */
+    private fun nudge(name: String) {
+        compose.onNodeWithTag("drag $name", useUnmergedTree = true).performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(0f, 10f)) }
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun layout() = runBlocking {
+        accounts.arrangement.first().sections.map { it.group?.name to it.accounts.map { account -> account.name } }
+    }
+
+    @Test
+    fun `accounts can be grouped and reordered by dragging`() {
+        seed()
+        waitFor("Net worth")
+        waitFor("$6,524.58")
+        for (group in listOf("Investments", "Cards")) {
+            tapIcon("Add")
+            tap("New group")
+            type("Group Name", group)
+            tapIcon("Save")
+            waitFor(group)
+        }
+        compose.onAllNodesWithText("No accounts in this group", substring = true).onFirst().assertIsDisplayed()
+
+        tapIcon("Edit accounts and groups")
+        waitFor("No group")
+        drag("Credit Card", "Cards")
+        assertEquals(listOf(null to listOf("Checking", "Savings"), "Investments" to emptyList(), "Cards" to listOf("Credit Card")), layout())
+        drag("Savings", "Investments")
+        val beforeNudge = layout()
+        nudge("Investments")
+        nudge("Cards")
+        assertEquals("picking a group up must not move it", beforeNudge, layout())
+        drag("Cards", "Investments")
+        assertEquals(listOf(null to listOf("Checking"), "Cards" to listOf("Credit Card"), "Investments" to listOf("Savings")), layout())
+        drag("Savings", "Checking")
+        assertEquals(listOf(null to listOf("Savings", "Checking"), "Cards" to listOf("Credit Card"), "Investments" to emptyList()), layout())
+        screenshot("arrange")
+
+        tapIcon("Edit Investments")
+        compose.onNode(hasText("Group Name") and hasSetTextAction()).performTextReplacement("Long term")
+        tapIcon("Save")
+        waitFor("Long term")
+        tapIcon("Edit Cards")
+        compose.onNodeWithText("Delete").performClick()
+        tap("Delete permanently")
+        waitFor("No group")
+        drag("Checking", "Long term")
+        tapIcon("Finish editing")
+        waitFor("Net worth")
+        compose.onNodeWithTag("drag Checking", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(listOf(null to listOf("Savings", "Credit Card"), "Long term" to listOf("Checking")), layout())
+        screenshot("groups")
+    }
+
     @Test
     fun `an account shows cleared, pending and forecast entries`() {
         seed()
@@ -412,7 +494,7 @@ class FinanceAppTest {
         tap("Replace")
 
         // Back on the accounts list, not on the entry that was being edited.
-        waitFor("Accounts")
+        waitFor("Net worth")
         waitFor("Savings")
         waitForToast("Data imported")
         compose.onNodeWithText("Added after the export").assertDoesNotExist()

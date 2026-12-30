@@ -29,7 +29,9 @@ enum class RepeatFrequency(val label: String) {
 }
 
 /** All money in the app is integer cents. */
-data class Account(val id: Long, val name: String, val balance: Long)
+data class Account(val id: Long, val name: String, val balance: Long, val groupId: Long? = null)
+
+data class AccountGroup(val id: Long, val name: String)
 
 data class Category(val id: Long, val type: CategoryType, val name: String)
 

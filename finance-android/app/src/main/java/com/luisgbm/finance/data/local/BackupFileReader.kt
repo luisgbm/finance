@@ -66,7 +66,19 @@ class BackupFileReader(private val file: File) {
         }
         val sequence = rows("seq_tx_tr") { long("id") }
         return DatabaseContents(
-            accounts = rows("accounts") { AccountEntity(long("id"), text("name")) },
+            groups = if (hasGroups()) {
+                rows("account_groups") { AccountGroupEntity(long("id"), text("name"), int("position")) }
+            } else {
+                emptyList()
+            },
+            accounts = rows("accounts") {
+                AccountEntity(
+                    id = long("id"),
+                    name = text("name"),
+                    groupId = added("group_id") { getLong(it) },
+                    position = added("position") { getInt(it) } ?: 0,
+                )
+            },
             categories = rows("categories") {
                 CategoryEntity(long("id"), categoryType(text("categorytype")), text("name"))
             },
@@ -113,8 +125,16 @@ class BackupFileReader(private val file: File) {
         )
     }
 
-    /** The column is missing from finance-tauri's files and from this app's version 1. */
-    private fun Cursor.pending(): Boolean = getColumnIndex("pending").let { it >= 0 && getInt(it) != 0 }
+    private fun Cursor.pending(): Boolean = added("pending") { getInt(it) != 0 } ?: false
+
+    /** Reads a column that finance-tauri's files and this app's older ones don't have. Null if absent or null. */
+    private fun <T> Cursor.added(column: String, read: Cursor.(Int) -> T): T? =
+        getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }?.let { read(it) }
+
+    /** Like the columns read by [added], groups are missing from other files. */
+    private fun SQLiteDatabase.hasGroups(): Boolean =
+        rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_groups'", null)
+            .use { it.count > 0 }
 
     private fun categoryType(text: String): CategoryType = requireNotNull(converters.textToCategoryType(text))
 

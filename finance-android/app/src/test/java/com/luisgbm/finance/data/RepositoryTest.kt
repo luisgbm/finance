@@ -132,6 +132,31 @@ class RepositoryTest {
     }
 
     @Test
+    fun `accounts keep the order and groups they are given`() = runBlocking {
+        suspend fun layout() = accounts.arrangement.first().sections.map { section ->
+            section.group?.name to section.accounts.map { it.name }
+        }
+        val b = accounts.create("B")
+        accounts.create("A")
+        val group = accounts.createGroup("Investments")
+        accounts.createGroup("Empty")
+        assertEquals("in the order created", listOf("B", "A"), accounts.accounts.first().map { it.name })
+
+        accounts.arrange(accounts.arrangement.first().move("group $group", 2).move("account $b", 4))
+        assertEquals(listOf(null to listOf("A"), "Empty" to emptyList(), "Investments" to listOf("B")), layout())
+
+        accounts.rename(b, "Bonds")
+        accounts.renameGroup(group, "Savings")
+        accounts.create("New")
+        assertEquals(
+            listOf(null to listOf("A", "New"), "Empty" to emptyList(), "Savings" to listOf("Bonds")), layout(),
+        )
+
+        accounts.deleteGroup(group)
+        assertEquals(listOf(null to listOf("A", "Bonds", "New"), "Empty" to emptyList<String>()), layout())
+    }
+
+    @Test
     fun `entries can be edited and deleted`() = runBlocking {
         val a = accounts.create("A")
         val b = accounts.create("B")

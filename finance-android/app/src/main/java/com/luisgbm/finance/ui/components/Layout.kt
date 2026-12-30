@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 
@@ -54,12 +57,13 @@ private val ContentWidth = 600.dp
 
 data class TabSpec(val label: String, val icon: ImageVector? = null)
 
-/** A screen with the app's colored top bar and, optionally, tabs or [belowTitle] beneath it. */
+/** A screen with the app's colored top bar and, optionally, a small [overline] above the title, tabs or [belowTitle] beneath it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
+    overline: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     tabs: List<TabSpec> = emptyList(),
     selectedTab: Int = 0,
@@ -74,7 +78,12 @@ fun FinanceScaffold(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        Column {
+                            if (overline != null) Text(overline, style = MaterialTheme.typography.labelMedium)
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     navigationIcon = {
                         if (onBack != null) {
                             IconButton(onClick = onBack) {
@@ -122,11 +131,19 @@ fun FinanceScaffold(
 
 /** Scrolling list content, centered at a readable width on large screens. */
 @Composable
-fun ScreenList(padding: PaddingValues, spacing: Boolean = true, content: LazyListScope.() -> Unit) {
+fun ScreenList(
+    padding: PaddingValues,
+    modifier: Modifier = Modifier,
+    spacing: Boolean = true,
+    state: LazyListState = rememberLazyListState(),
+    extraPadding: Dp = 0.dp,
+    content: LazyListScope.() -> Unit,
+) {
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = ContentWidth).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = modifier.widthIn(max = ContentWidth).fillMaxSize(),
+            state = state,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp + extraPadding),
             verticalArrangement = Arrangement.spacedBy(if (spacing) 12.dp else 0.dp),
             content = content,
         )

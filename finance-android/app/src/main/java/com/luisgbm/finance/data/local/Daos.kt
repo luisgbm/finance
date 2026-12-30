@@ -3,12 +3,15 @@ package com.luisgbm.finance.data.local
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
+import com.luisgbm.finance.domain.AccountArrangement
 import com.luisgbm.finance.domain.model.Account
+import com.luisgbm.finance.domain.model.AccountGroup
 import com.luisgbm.finance.domain.model.Category
 import com.luisgbm.finance.domain.model.LedgerEntry
 import com.luisgbm.finance.domain.model.ScheduledTransaction
-import com.luisgbm.finance.domain.model.Transaction
+import com.luisgbm.finance.domain.model.Transaction as TransactionModel
 import com.luisgbm.finance.domain.model.Transfer
 import kotlinx.coroutines.flow.Flow
 
@@ -17,25 +20,51 @@ interface AccountDao {
     /** Balances are never stored: income - expenses - transfers out + transfers in, without pending ones. */
     @Query(
         """
-        SELECT a.id, a.name,
+        SELECT a.id, a.name, a.group_id AS groupId,
             COALESCE((SELECT SUM(CASE c.categorytype WHEN 'income' THEN t.value ELSE -t.value END)
                 FROM transactions t JOIN categories c ON c.id = t.category WHERE t.account = a.id AND NOT t.pending), 0)
             - COALESCE((SELECT SUM(value) FROM transfers WHERE origin_account = a.id AND NOT pending), 0)
             + COALESCE((SELECT SUM(value) FROM transfers WHERE destination_account = a.id AND NOT pending), 0) AS balance
         FROM accounts a
-        ORDER BY a.name COLLATE NOCASE, a.id
+        ORDER BY a.position, a.name COLLATE NOCASE, a.id
         """
     )
     fun observeAll(): Flow<List<Account>>
 
-    @Insert
-    suspend fun insert(account: AccountEntity): Long
+    @Query("SELECT id, name FROM account_groups ORDER BY position, id")
+    fun observeGroups(): Flow<List<AccountGroup>>
 
-    @Update
-    suspend fun update(account: AccountEntity): Int
+    /** Adds an ungrouped account after all others. */
+    @Query("INSERT INTO accounts (name, position) VALUES (:name, (SELECT COALESCE(MAX(position), 0) + 1 FROM accounts))")
+    suspend fun insert(name: String): Long
+
+    @Query("UPDATE accounts SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String): Int
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("INSERT INTO account_groups (name, position) VALUES (:name, (SELECT COALESCE(MAX(position), 0) + 1 FROM account_groups))")
+    suspend fun insertGroup(name: String): Long
+
+    @Query("UPDATE account_groups SET name = :name WHERE id = :id")
+    suspend fun renameGroup(id: Long, name: String): Int
+
+    @Query("DELETE FROM account_groups WHERE id = :id")
+    suspend fun deleteGroup(id: Long)
+
+    @Query("UPDATE accounts SET group_id = :groupId, position = :position WHERE id = :id")
+    suspend fun place(id: Long, groupId: Long?, position: Int)
+
+    @Query("UPDATE account_groups SET position = :position WHERE id = :id")
+    suspend fun placeGroup(id: Long, position: Int)
+
+    @Transaction
+    suspend fun arrange(arrangement: AccountArrangement) {
+        arrangement.sections.mapNotNull { it.group }.forEachIndexed { index, group -> placeGroup(group.id, index + 1) }
+        arrangement.sections.flatMap { section -> section.accounts.map { it.id to section.group?.id } }
+            .forEachIndexed { index, (id, groupId) -> place(id, groupId, index + 1) }
+    }
 }
 
 @Dao
@@ -93,7 +122,7 @@ interface LedgerDao {
         WHERE t.id = :id
         """
     )
-    suspend fun getTransaction(id: Long): Transaction?
+    suspend fun getTransaction(id: Long): TransactionModel?
 
     @Query(
         """

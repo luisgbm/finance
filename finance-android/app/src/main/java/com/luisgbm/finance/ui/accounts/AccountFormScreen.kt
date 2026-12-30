@@ -8,11 +8,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.luisgbm.finance.data.repository.AccountRepository
+import com.luisgbm.finance.domain.centsToInput
+import com.luisgbm.finance.domain.parseSignedMoney
 import com.luisgbm.finance.ui.components.DeleteButton
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.FormColumn
 import com.luisgbm.finance.ui.components.FormTextField
 import com.luisgbm.finance.ui.components.SaveAction
+import com.luisgbm.finance.ui.components.SignedMoneyField
 import com.luisgbm.finance.ui.components.SubmitEffects
 import com.luisgbm.finance.ui.components.SubmitViewModel
 import com.luisgbm.finance.ui.navigation.AccountFormRoute
@@ -26,7 +29,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class AccountFormUiState(val isNew: Boolean, val name: String = "", val nameError: String? = null)
+data class AccountFormUiState(
+    val isNew: Boolean,
+    val name: String = "",
+    val nameError: String? = null,
+    /** Blank means zero. */
+    val openingBalance: String = "",
+    val openingBalanceError: String? = null,
+)
 
 @HiltViewModel
 class AccountFormViewModel @Inject constructor(
@@ -41,21 +51,35 @@ class AccountFormViewModel @Inject constructor(
         if (id != NEW_ID) {
             viewModelScope.launch {
                 val account = repository.accounts.first().find { it.id == id }
-                if (account == null) close() else _state.update { it.copy(name = account.name) }
+                if (account == null) {
+                    close()
+                } else {
+                    val openingBalance = account.openingBalance.takeIf { it != 0L }?.let(::centsToInput).orEmpty()
+                    _state.update { it.copy(name = account.name, openingBalance = openingBalance) }
+                }
             }
         }
     }
 
     fun setName(name: String) = _state.update { it.copy(name = name, nameError = null) }
 
+    fun setOpeningBalance(value: String) =
+        _state.update { it.copy(openingBalance = value, openingBalanceError = null) }
+
     fun save() {
         val name = _state.value.name.trim()
-        if (name.isEmpty()) {
-            _state.update { it.copy(nameError = "Account name is required") }
+        val openingBalance = _state.value.openingBalance.let { if (it.isBlank()) 0 else parseSignedMoney(it) }
+        if (name.isEmpty() || openingBalance == null) {
+            _state.update {
+                it.copy(
+                    nameError = if (name.isEmpty()) "Account name is required" else null,
+                    openingBalanceError = if (openingBalance == null) "Enter a valid amount" else null,
+                )
+            }
             return
         }
         submit {
-            if (id == NEW_ID) repository.create(name) else repository.rename(id, name)
+            if (id == NEW_ID) repository.create(name, openingBalance) else repository.update(id, name, openingBalance)
         }
     }
 
@@ -75,6 +99,10 @@ fun AccountFormScreen(onBack: () -> Unit, viewModel: AccountFormViewModel = hilt
     ) { padding ->
         FormColumn(padding) {
             FormTextField("Account Name", state.name, viewModel::setName, error = state.nameError)
+            SignedMoneyField(
+                "Opening Balance", state.openingBalance, viewModel::setOpeningBalance,
+                error = state.openingBalanceError,
+            )
             if (!state.isNew) {
                 DeleteButton(
                     title = "Delete this account?",

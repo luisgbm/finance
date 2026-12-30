@@ -46,6 +46,8 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
 - Transactions and transfers share one id sequence, so an id is unique across both.
 - Home shows net worth, the sum of all balances, and accounts arranged in groups. The pencil opens an
   edit mode for dragging accounts and groups; the order also applies wherever accounts are listed.
+- An account can have an opening balance. It counts towards balances and net worth, but isn't an entry, so
+  it never shows up as income or an expense in reports.
 - An account can be viewed as **Cleared**, **Pending** or **Forecast**, each adding to the one before:
   pending entries, then unpaid scheduled ones up to 30 days ahead (including overdue ones). Balances
   elsewhere and reports count cleared entries only.
@@ -60,7 +62,7 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
 - Forecasts work out each repeat from the schedule's first date, as paying does. A schedule on the
   31st therefore returns to the 31st after February instead of staying on the 29th.
 - Transactions and transfers can be pending, and accounts have a forecast.
-- Accounts can be grouped and put in any order.
+- Accounts can be grouped and put in any order, and can have an opening balance.
 - Deleting asks for confirmation.
 - Selecting all accounts or categories in a report also covers ones created later.
 - Amounts accept `,` or `.` as the decimal separator.

@@ -20,8 +20,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ScheduledTransactionEntity::class,
     ],
     version = FinanceDatabase.VERSION,
-    // 2 added `pending` to transactions and transfers.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    // 2 added `pending` to transactions and transfers, 4 added `opening_balance` to accounts.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 3, to = 4)],
 )
 @TypeConverters(Converters::class)
 abstract class FinanceDatabase : RoomDatabase() {
@@ -32,7 +32,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun backupDao(): BackupDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
 
         /**
          * Adds account groups and an order for accounts. Written by hand because Room's own version

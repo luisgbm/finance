@@ -17,11 +17,12 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AccountDao {
-    /** Balances are never stored: income - expenses - transfers out + transfers in, without pending ones. */
+    /** Balances are never stored: opening balance + income - expenses - transfers out + transfers in, without pending ones. */
     @Query(
         """
-        SELECT a.id, a.name, a.group_id AS groupId,
-            COALESCE((SELECT SUM(CASE c.categorytype WHEN 'income' THEN t.value ELSE -t.value END)
+        SELECT a.id, a.name, a.group_id AS groupId, a.opening_balance AS openingBalance,
+            a.opening_balance
+            + COALESCE((SELECT SUM(CASE c.categorytype WHEN 'income' THEN t.value ELSE -t.value END)
                 FROM transactions t JOIN categories c ON c.id = t.category WHERE t.account = a.id AND NOT t.pending), 0)
             - COALESCE((SELECT SUM(value) FROM transfers WHERE origin_account = a.id AND NOT pending), 0)
             + COALESCE((SELECT SUM(value) FROM transfers WHERE destination_account = a.id AND NOT pending), 0) AS balance
@@ -35,11 +36,17 @@ interface AccountDao {
     fun observeGroups(): Flow<List<AccountGroup>>
 
     /** Adds an ungrouped account after all others. */
-    @Query("INSERT INTO accounts (name, position) VALUES (:name, (SELECT COALESCE(MAX(position), 0) + 1 FROM accounts))")
-    suspend fun insert(name: String): Long
+    @Query(
+        """
+        INSERT INTO accounts (name, opening_balance, position)
+        VALUES (:name, :openingBalance, (SELECT COALESCE(MAX(position), 0) + 1 FROM accounts))
+        """
+    )
+    suspend fun insert(name: String, openingBalance: Long): Long
 
-    @Query("UPDATE accounts SET name = :name WHERE id = :id")
-    suspend fun rename(id: Long, name: String): Int
+    /** Leaves its place among the other accounts alone. */
+    @Query("UPDATE accounts SET name = :name, opening_balance = :openingBalance WHERE id = :id")
+    suspend fun update(id: Long, name: String, openingBalance: Long): Int
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun delete(id: Long)

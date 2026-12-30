@@ -73,7 +73,7 @@ class BackupTest {
 
     private suspend fun seed() {
         val wallet = accounts.create("Carteira ção 💰")
-        val bank = accounts.create("Bank")
+        val bank = accounts.create("Bank", openingBalance = -12_345)
         val group = accounts.createGroup("Banks")
         accounts.arrange(accounts.arrangement.first().move("account $bank", 3))
         check(accounts.accounts.first().single { it.id == bank }.groupId == group)
@@ -172,7 +172,7 @@ class BackupTest {
         val setup = schema.getJSONArray("setupQueries")
         for (i in 0 until setup.length()) execSQL(setup.getString(i))
         version = oldVersion
-        execSQL("INSERT INTO accounts VALUES (1, 'cash'), (2, 'Bank')")
+        execSQL("INSERT INTO accounts (id, name) VALUES (1, 'cash'), (2, 'Bank')")
         execSQL("INSERT INTO categories VALUES (1, 'income', 'Salary')")
         execSQL("INSERT INTO transactions (id, value, description, date, account, category) " +
             "VALUES (1, 1000, 'Pay', '2024-01-05 09:00:00', 2, 1)")

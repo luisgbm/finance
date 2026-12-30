@@ -28,6 +28,8 @@ data class AccountEntity(
     @ColumnInfo(name = "group_id", index = true) val groupId: Long?,
     /** Order among all accounts. Ties, as in data from before accounts could be ordered, go by name. */
     @ColumnInfo(defaultValue = "0") val position: Int,
+    /** What was in the account before its first entry; negative for a debt. */
+    @ColumnInfo(name = "opening_balance", defaultValue = "0") val openingBalance: Long,
 )
 
 @Entity(tableName = "categories")

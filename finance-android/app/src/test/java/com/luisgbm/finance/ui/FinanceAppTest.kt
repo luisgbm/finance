@@ -371,6 +371,38 @@ class FinanceAppTest {
     }
 
     @Test
+    fun `an account can start with a balance`() {
+        waitFor("Net worth")
+        tapIcon("Add")
+        tap("New account")
+        type("Account Name", "Card")
+        type("Opening Balance", "12x")
+        tapIcon("Save")
+        compose.onNodeWithText("Enter a valid amount").assertIsDisplayed()
+        val field = compose.onNode(hasText("Opening Balance") and hasSetTextAction())
+        field.performTextReplacement("")
+        tapIcon("Change sign")
+        field.performTextInput("250")
+        tapIcon("Change sign")
+        field.performTextInput(",7")
+        tapIcon("Change sign")
+        field.performTextInput("5")
+        waitFor("-250,75")
+        screenshot("account-form")
+        tapIcon("Save")
+        waitFor("Card")
+        assertEquals(-25_075L, runBlocking { accounts.accounts.first().single().balance })
+
+        tapIcon("Edit accounts and groups")
+        tapIcon("Edit Card")
+        waitFor("-250.75")
+        tapIcon("Change sign")
+        tapIcon("Save")
+        waitFor("No group")
+        assertEquals(25_075L, runBlocking { accounts.accounts.first().single().balance })
+    }
+
+    @Test
     fun `accounts can be grouped and reordered by dragging`() {
         seed()
         waitFor("Net worth")

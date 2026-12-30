@@ -77,6 +77,7 @@ class BackupFileReader(private val file: File) {
                     name = text("name"),
                     groupId = added("group_id") { getLong(it) },
                     position = added("position") { getInt(it) } ?: 0,
+                    openingBalance = added("opening_balance") { getLong(it) } ?: 0,
                 )
             },
             categories = rows("categories") {

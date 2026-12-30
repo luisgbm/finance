@@ -40,4 +40,12 @@ class MoneyTest {
     fun `an amount survives being edited`() {
         listOf(1L, 10L, 123_456L).forEach { assertEquals(it, parseMoney(centsToInput(it))) }
     }
+
+    @Test
+    fun `signed amounts may be negative`() {
+        assertEquals(-1250L, parseSignedMoney(" -12,5 "))
+        assertEquals(1250L, parseSignedMoney("12.5"))
+        assertEquals(-967542L, parseSignedMoney(centsToInput(-967542)))
+        listOf("-", "--1", "1-", "").forEach { assertNull("'$it'", parseSignedMoney(it)) }
+    }
 }

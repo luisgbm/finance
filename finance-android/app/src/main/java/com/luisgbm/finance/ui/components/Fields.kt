@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Exposure
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -15,6 +16,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -31,7 +33,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -66,6 +70,37 @@ fun FormTextField(
         singleLine = true,
         keyboardOptions = keyboardOptions,
         modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** An amount that may be negative. Many number keyboards have no minus key, so a button changes the sign. */
+@Composable
+fun SignedMoneyField(label: String, value: String, onValueChange: (String) -> Unit, error: String? = null) {
+    // Tracks the cursor too, so that it keeps its place among the digits when the sign changes.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val current = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
+    fun change(new: TextFieldValue) {
+        field = new
+        if (new.text != value) onValueChange(new.text)
+    }
+    OutlinedTextField(
+        value = current,
+        onValueChange = ::change,
+        label = { Text(label) },
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        singleLine = true,
+        keyboardOptions = MoneyKeyboard,
+        trailingIcon = {
+            IconButton(
+                onClick = {
+                    val text = if (value.startsWith("-")) value.drop(1) else "-$value"
+                    val cursor = current.selection.end + text.length - value.length
+                    change(TextFieldValue(text, TextRange(cursor.coerceAtLeast(0))))
+                },
+            ) { Icon(Icons.Filled.Exposure, contentDescription = "Change sign") }
+        },
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 

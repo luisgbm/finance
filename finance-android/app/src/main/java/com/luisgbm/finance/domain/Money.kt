@@ -38,3 +38,9 @@ fun parseMoney(input: String): Long? {
     if (amount > MAX_AMOUNT) return null
     return amount.movePointRight(2).toLong()
 }
+
+/** Like [parseMoney], but also accepts a negative amount. */
+fun parseSignedMoney(input: String): Long? {
+    val text = input.trim()
+    return if (text.startsWith('-')) parseMoney(text.drop(1))?.let { -it } else parseMoney(text)
+}

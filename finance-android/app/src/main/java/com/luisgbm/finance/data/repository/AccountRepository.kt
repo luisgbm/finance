@@ -19,10 +19,10 @@ class AccountRepository @Inject constructor(private val dao: AccountDao) {
 
     val arrangement: Flow<AccountArrangement> = combine(groups, accounts, AccountArrangement::of)
 
-    suspend fun create(name: String): Long = dao.insert(name)
+    suspend fun create(name: String, openingBalance: Long = 0): Long = dao.insert(name, openingBalance)
 
-    suspend fun rename(id: Long, name: String) {
-        check(dao.rename(id, name) == 1) { "Account $id not found" }
+    suspend fun update(id: Long, name: String, openingBalance: Long) {
+        check(dao.update(id, name, openingBalance) == 1) { "Account $id not found" }
     }
 
     /** Also deletes everything recorded or scheduled in the account. */

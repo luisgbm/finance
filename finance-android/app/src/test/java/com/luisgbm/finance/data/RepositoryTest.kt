@@ -132,6 +132,19 @@ class RepositoryTest {
     }
 
     @Test
+    fun `balances start from the opening balance`() = runBlocking {
+        val card = accounts.create("Card", openingBalance = -5_000)
+        val bank = accounts.create("Bank", openingBalance = 10_000)
+        ledger.create(EntryDraft(2_000, "", dt("2024-01-01T10:00:00"), Movement.Transfer(bank, card)))
+        assertEquals(-3_000, balance(card))
+        assertEquals(8_000, balance(bank))
+
+        accounts.update(card, "Card", openingBalance = 0)
+        assertEquals(2_000, balance(card))
+        assertEquals(10_000, accounts.arrangement.first().netWorth)
+    }
+
+    @Test
     fun `accounts keep the order and groups they are given`() = runBlocking {
         suspend fun layout() = accounts.arrangement.first().sections.map { section ->
             section.group?.name to section.accounts.map { it.name }
@@ -145,7 +158,7 @@ class RepositoryTest {
         accounts.arrange(accounts.arrangement.first().move("group $group", 2).move("account $b", 4))
         assertEquals(listOf(null to listOf("A"), "Empty" to emptyList(), "Investments" to listOf("B")), layout())
 
-        accounts.rename(b, "Bonds")
+        accounts.update(b, "Bonds", openingBalance = 0)
         accounts.renameGroup(group, "Savings")
         accounts.create("New")
         assertEquals(

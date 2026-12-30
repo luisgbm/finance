@@ -30,7 +30,18 @@ data class AccountLedger(
     val pending: List<LedgerEntry>,
     val cleared: Map<YearMonth, List<LedgerEntry>>,
     val currentMonth: YearMonth,
+    /** What the lists have been narrowed down to. [total] always covers everything. */
+    val filter: EntryFilter = EntryFilter(),
 ) {
+    val isEmpty: Boolean get() = forecast.isEmpty() && pending.isEmpty() && cleared.isEmpty()
+
+    fun narrow(filter: EntryFilter): AccountLedger = copy(
+        forecast = forecast.filter(filter::matches),
+        pending = pending.filter(filter::matches),
+        cleared = cleared.mapValues { (_, entries) -> entries.filter(filter::matches) }.filterValues { it.isNotEmpty() },
+        filter = filter,
+    )
+
     companion object {
         /** [entries] are the account's own, newest first; [schedules] may belong to any account. */
         fun of(

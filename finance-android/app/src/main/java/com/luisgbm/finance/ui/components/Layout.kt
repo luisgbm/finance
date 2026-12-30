@@ -139,7 +139,7 @@ fun ScreenList(
     extraPadding: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = modifier.widthIn(max = ContentWidth).fillMaxSize(),
             state = state,

@@ -2,6 +2,7 @@ package com.luisgbm.finance.ui.schedules
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -19,25 +20,30 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.domain.EntryFilter
 import com.luisgbm.finance.domain.TimeTicker
 import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.ScheduledTransaction
 import com.luisgbm.finance.ui.components.EmptyMessage
+import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.LabeledLines
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.SearchHelp
 import com.luisgbm.finance.ui.components.SectionTitle
 import com.luisgbm.finance.ui.components.display
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
@@ -52,15 +58,33 @@ import kotlinx.coroutines.flow.stateIn
 data class ScheduleItem(val schedule: ScheduledTransaction, val isDue: Boolean)
 data class ScheduleGroup(val date: LocalDate, val isToday: Boolean, val items: List<ScheduleItem>)
 
+/** The schedules matching [filter], grouped by due day, soonest first. */
+data class ScheduleList(val groups: List<ScheduleGroup>, val filter: EntryFilter)
+
 @HiltViewModel
-class SchedulesViewModel @Inject constructor(repository: ScheduleRepository, ticker: TimeTicker) : ViewModel() {
-    /** Grouped by due day, soonest first. Null until loaded. */
-    val groups: StateFlow<List<ScheduleGroup>?> =
-        combine(repository.schedules, ticker.now) { schedules, now ->
-            schedules.groupBy { it.nextDate.toLocalDate() }.map { (date, group) ->
+class SchedulesViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    repository: ScheduleRepository,
+    ticker: TimeTicker,
+) : ViewModel() {
+    val filter: StateFlow<EntryFilter> = savedStateHandle.getStateFlow(FILTER, EntryFilter())
+
+    /** Null until loaded. */
+    val list: StateFlow<ScheduleList?> =
+        combine(repository.schedules, ticker.now, filter) { schedules, now, filter ->
+            val groups = schedules.filter(filter::matches).groupBy { it.nextDate.toLocalDate() }.map { (date, group) ->
                 ScheduleGroup(date, date == now.toLocalDate(), group.map { ScheduleItem(it, it.nextDate <= now) })
             }
+            ScheduleList(groups, filter)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setFilter(filter: EntryFilter) {
+        savedStateHandle[FILTER] = filter
+    }
+
+    private companion object {
+        const val FILTER = "filter"
+    }
 }
 
 @Composable
@@ -70,7 +94,9 @@ fun SchedulesScreen(
     onPay: (Long) -> Unit,
     viewModel: SchedulesViewModel = hiltViewModel(),
 ) {
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val list by viewModel.list.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    var searchFocused by remember { mutableStateOf(false) }
     FinanceScaffold(
         title = "Scheduled Transactions",
         actions = {
@@ -78,21 +104,38 @@ fun SchedulesScreen(
                 Icon(Icons.Filled.Add, contentDescription = "New scheduled transaction")
             }
         },
+        belowTitle = { EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it }) },
     ) { padding ->
-        ScreenList(padding) {
-            if (groups?.isEmpty() == true) {
-                item { EmptyMessage("Nothing scheduled. Tap + to plan a transaction or transfer.") }
-            }
-            groups.orEmpty().forEach { group ->
-                item(key = group.date.toString()) {
-                    SectionTitle(if (group.isToday) "Today" else group.date.display())
+        val current = list ?: return@FinanceScaffold
+        if (searchFocused && filter.query.isBlank()) {
+            SearchHelp(Modifier.padding(padding))
+            return@FinanceScaffold
+        }
+        // Start each search at the top; otherwise what it adds could appear out of sight, above.
+        key(current.filter) {
+            ScreenList(padding) {
+                if (current.groups.isEmpty()) {
+                    item {
+                        EmptyMessage(
+                            if (current.filter.isActive) {
+                                "No matches."
+                            } else {
+                                "Nothing scheduled. Tap + to plan a transaction or transfer."
+                            },
+                        )
+                    }
                 }
-                items(group.items, key = { it.schedule.id }) { item ->
-                    ScheduleCard(
-                        item,
-                        onEdit = { onEdit(item.schedule.id) },
-                        onPay = { onPay(item.schedule.id) },
-                    )
+                current.groups.forEach { group ->
+                    item(key = group.date.toString()) {
+                        SectionTitle(if (group.isToday) "Today" else group.date.display())
+                    }
+                    items(group.items, key = { it.schedule.id }) { item ->
+                        ScheduleCard(
+                            item,
+                            onEdit = { onEdit(item.schedule.id) },
+                            onPay = { onPay(item.schedule.id) },
+                        )
+                    }
                 }
             }
         }

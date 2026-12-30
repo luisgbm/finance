@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.requestFocus
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -400,6 +401,78 @@ class FinanceAppTest {
         tapIcon("Save")
         waitFor("No group")
         assertEquals(25_075L, runBlocking { accounts.accounts.first().single().balance })
+    }
+
+    private fun search(text: String) {
+        val field = compose.onNode(hasSetTextAction())
+        // Not a click: Robolectric can't show the magnifier that touching a text field prepares.
+        field.requestFocus()
+        field.performTextReplacement(text)
+        compose.waitForIdle()
+    }
+
+    private fun assertGone(text: String) {
+        compose.waitForIdle()
+        compose.onNodeWithText(text).assertDoesNotExist()
+    }
+
+    @Test
+    fun `schedules can be searched and filtered by type`() {
+        seed()
+        tap("Schedule")
+        waitFor("$1,500.00")
+        screenshot("schedules-search")
+        compose.onNode(hasSetTextAction()).requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithText("You can also search by amount", substring = true).assertIsDisplayed()
+        assertGone("$1,500.00")
+        screenshot("search-help")
+
+        search("salary")
+        waitFor("$4,200.00")
+        assertGone("$1,500.00")
+        search("<1000")
+        waitFor("$800.00")
+        assertGone("$4,200.00")
+        search("nothing like this")
+        waitFor("No matches.")
+        tap("Cancel")
+        waitFor("$1,500.00")
+        assertGone("Cancel")
+
+        tapIcon("Filter by type")
+        waitFor("Transfers")
+        screenshot("search-types")
+        tap("Expenses")
+        waitFor("$1,500.00")
+        assertGone("$4,200.00")
+        assertGone("$800.00")
+        search("rent")
+        screenshot("search-results")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Search")
+        assertGone("$4,200.00")
+        compose.onNodeWithText("Expenses").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an account can be searched in each view`() {
+        seed()
+        tap("Checking")
+        waitFor("This Month")
+        search("savings")
+        assertGone("$4,200.00")
+        compose.onAllNodesWithText("$800.00").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("$11,400.00").assertIsDisplayed()
+        screenshot("ledger-search")
+        search("=4200")
+        assertGone("$800.00")
+        tap("Forecast")
+        compose.waitForIdle()
+        compose.onNode(hasText("Forecast") and isHeading()).assertIsDisplayed()
+        compose.onNode(hasText("Pending") and isHeading()).assertDoesNotExist()
+        search("=1.23")
+        waitFor("No matches in the Forecast view.")
     }
 
     @Test

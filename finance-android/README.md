@@ -51,6 +51,8 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
 - An account can be viewed as **Cleared**, **Pending** or **Forecast**, each adding to the one before:
   pending entries, then unpaid scheduled ones up to 30 days ahead (including overdue ones). Balances
   elsewhere and reports count cleared entries only.
+- Accounts and schedules can be searched by text or amount (`>5`, `<100`, `=500`, `~1000`) and filtered by
+  type. The account's balance shown above its list doesn't change with a search.
 - Paying a schedule records the entry and moves the schedule on in a single database transaction.
 - Table names, columns and text formats match finance-tauri's.
 - Room exports its schema to `app/schemas`. Changing an entity needs a version bump and a migration.
@@ -62,6 +64,7 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
 - Forecasts work out each repeat from the schedule's first date, as paying does. A schedule on the
   31st therefore returns to the 31st after February instead of staying on the 29th.
 - Transactions and transfers can be pending, and accounts have a forecast.
+- An account's entries and the scheduled transactions can be searched and filtered.
 - Accounts can be grouped and put in any order, and can have an opening balance.
 - Deleting asks for confirmation.
 - Selecting all accounts or categories in a report also covers ones created later.

@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +54,7 @@ import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.domain.AccountLedger
+import com.luisgbm.finance.domain.EntryFilter
 import com.luisgbm.finance.domain.FORECAST_DAYS
 import com.luisgbm.finance.domain.LedgerView
 import com.luisgbm.finance.domain.TimeTicker
@@ -58,9 +62,11 @@ import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.EntryType
 import com.luisgbm.finance.domain.model.LedgerEntry
 import com.luisgbm.finance.ui.components.EmptyMessage
+import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.LabeledLines
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.SearchHelp
 import com.luisgbm.finance.ui.components.SectionTitle
 import com.luisgbm.finance.ui.components.display
 import com.luisgbm.finance.ui.navigation.LedgerRoute
@@ -86,19 +92,30 @@ class LedgerViewModel @Inject constructor(
 
     val view: StateFlow<LedgerView> = savedStateHandle.getStateFlow(VIEW, LedgerView.CLEARED)
 
-    /** Null until loaded. */
-    val ledger: StateFlow<AccountLedger?> = combine(
+    val filter: StateFlow<EntryFilter> = savedStateHandle.getStateFlow(FILTER, EntryFilter())
+
+    private val everything = combine(
         accounts.accounts, ledger.entries(accountId), schedules.schedules, view, ticker.now,
     ) { all, entries, schedules, view, now ->
         all.find { it.id == accountId }?.let { AccountLedger.of(it, entries, schedules, view, now) }
+    }
+
+    /** Null until loaded. */
+    val ledger: StateFlow<AccountLedger?> = combine(everything, filter) { ledger, filter ->
+        ledger?.narrow(filter)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun show(view: LedgerView) {
         savedStateHandle[VIEW] = view
     }
 
+    fun setFilter(filter: EntryFilter) {
+        savedStateHandle[FILTER] = filter
+    }
+
     private companion object {
         const val VIEW = "view"
+        const val FILTER = "filter"
     }
 }
 
@@ -111,6 +128,8 @@ fun LedgerScreen(
 ) {
     val ledger by viewModel.ledger.collectAsStateWithLifecycle()
     val view by viewModel.view.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    var searchFocused by remember { mutableStateOf(false) }
     FinanceScaffold(
         title = ledger?.account?.name.orEmpty(),
         onBack = onBack,
@@ -128,19 +147,31 @@ fun LedgerScreen(
                 Icon(Icons.Filled.Add, contentDescription = "New transaction")
             }
         },
-        belowTitle = { LedgerViewSelector(view, viewModel::show) },
+        belowTitle = {
+            LedgerViewSelector(view, viewModel::show)
+            EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it })
+        },
     ) { padding ->
         val current = ledger ?: return@FinanceScaffold
-        // Start each view at the top; otherwise the sections it adds would appear out of sight, above.
-        key(current.view) {
+        if (searchFocused && filter.query.isBlank()) {
+            SearchHelp(Modifier.padding(padding))
+            return@FinanceScaffold
+        }
+        // Start each view and search at the top; otherwise what it adds could appear out of sight, above.
+        key(current.view, current.filter) {
             ScreenList(padding) { sections(current, onEdit = { onEdit(viewModel.accountId, it) }) }
         }
     }
 }
 
-/** The selected view always shows its own section, even when empty; the ones below it only if they have entries. */
+/** Unless searching, the selected view shows its own section even when empty; the others only if they have entries. */
 private fun LazyListScope.sections(ledger: AccountLedger, onEdit: (LedgerEntry) -> Unit) {
-    if (ledger.view == LedgerView.FORECAST) {
+    val filtered = ledger.filter.isActive
+    if (filtered && ledger.isEmpty) {
+        item { EmptyMessage("No matches in the ${ledger.view.label} view.") }
+        return
+    }
+    if (ledger.forecast.isNotEmpty() || (ledger.view == LedgerView.FORECAST && !filtered)) {
         item(key = "forecast") { SectionTitle("Forecast") }
         if (ledger.forecast.isEmpty()) {
             item { EmptyMessage("Nothing scheduled for the next $FORECAST_DAYS days.") }
@@ -148,7 +179,7 @@ private fun LazyListScope.sections(ledger: AccountLedger, onEdit: (LedgerEntry) 
         // A repeating schedule can appear several times.
         items(ledger.forecast, key = { "forecast ${it.id} ${it.date}" }) { EntryCard(it, onClick = null) }
     }
-    if (ledger.view == LedgerView.PENDING || ledger.pending.isNotEmpty()) {
+    if (ledger.pending.isNotEmpty() || (ledger.view == LedgerView.PENDING && !filtered)) {
         item(key = "pending") { SectionTitle("Pending") }
         if (ledger.pending.isEmpty()) item { EmptyMessage("No pending transactions.") }
         items(ledger.pending, key = { it.id }) { EntryCard(it, onClick = { onEdit(it) }) }

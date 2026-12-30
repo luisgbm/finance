@@ -1,0 +1,43 @@
+package com.luisgbm.finance.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class MoneyTest {
+    @Test
+    fun `formats cents as currency`() {
+        assertEquals("$1,234.56", formatMoney(123_456))
+        assertEquals("-$0.05", formatMoney(-5))
+        assertEquals("$0.00", formatMoney(0))
+    }
+
+    @Test
+    fun `formats compactly for chart axes`() {
+        assertEquals("$0", formatMoneyCompact(0))
+        assertEquals("$250", formatMoneyCompact(25_000))
+        assertEquals("$1.5K", formatMoneyCompact(150_000))
+        assertEquals("$2M", formatMoneyCompact(200_000_000))
+    }
+
+    @Test
+    fun `parses either decimal separator`() {
+        assertEquals(1250L, parseMoney("12.5"))
+        assertEquals(1250L, parseMoney("12,50"))
+        assertEquals(50L, parseMoney(".5"))
+        assertEquals(1000L, parseMoney(" 10. "))
+        assertEquals("rounds half a cent up", 101L, parseMoney("1.005"))
+    }
+
+    @Test
+    fun `rejects anything that is not a plain amount`() {
+        listOf("", ".", "abc", "-5", "1,234.56", "1e9", "99999999999999999999").forEach {
+            assertNull("'$it'", parseMoney(it))
+        }
+    }
+
+    @Test
+    fun `an amount survives being edited`() {
+        listOf(1L, 10L, 123_456L).forEach { assertEquals(it, parseMoney(centsToInput(it))) }
+    }
+}

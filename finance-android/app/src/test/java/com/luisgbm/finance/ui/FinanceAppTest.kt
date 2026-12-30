@@ -1,0 +1,344 @@
+package com.luisgbm.finance.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.luisgbm.finance.MainActivity
+import com.luisgbm.finance.data.local.FinanceDatabase
+import com.luisgbm.finance.data.repository.AccountRepository
+import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.LedgerRepository
+import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.di.StorageModule
+import com.luisgbm.finance.domain.dt
+import com.luisgbm.finance.domain.model.CategoryType
+import com.luisgbm.finance.domain.model.EntryDraft
+import com.luisgbm.finance.domain.model.Movement
+import com.luisgbm.finance.domain.model.RepeatFrequency
+import com.luisgbm.finance.domain.model.RepeatRule
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.components.SingletonComponent
+import dagger.hilt.testing.TestInstallIn
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@Module
+@TestInstallIn(components = [SingletonComponent::class], replaces = [StorageModule::class])
+object TestStorageModule {
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context): FinanceDatabase =
+        Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java).build()
+
+    @Provides
+    @Singleton
+    fun dataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create { File(context.cacheDir, "${UUID.randomUUID()}.preferences_pb") }
+
+    @Provides
+    fun clock(): Clock = Clock.fixed(Instant.parse("2024-06-15T12:00:00Z"), ZoneOffset.UTC)
+}
+
+/** Drives the whole app, from the screens down to SQLite. Screenshots go to build/screenshots. */
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class FinanceAppTest {
+    @get:Rule(order = 0)
+    val hilt = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Inject lateinit var accounts: AccountRepository
+    @Inject lateinit var categories: CategoryRepository
+    @Inject lateinit var ledger: LedgerRepository
+    @Inject lateinit var schedules: ScheduleRepository
+
+    @Before
+    fun setUp() = hilt.inject()
+
+    private fun waitFor(text: String) = try {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("'$text' did not appear on:\n${compose.onAllNodes(isRoot()).printToString(maxDepth = 50)}", e)
+    }
+
+    private fun tap(text: String) {
+        waitFor(text)
+        compose.onAllNodesWithText(text).onLast().performClick()
+    }
+
+    private fun tapIcon(description: String) = compose.onNodeWithContentDescription(description).performClick()
+
+    private fun type(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction()).performScrollTo().performTextInput(text)
+
+    private fun choose(field: String, option: String) {
+        compose.onNodeWithText(field).performScrollTo().performClick()
+        tap(option)
+    }
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        val file = File("build/screenshots/$name.png").apply { parentFile?.mkdirs() }
+        file.outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    private fun seed() = runBlocking {
+        val checking = accounts.create("Checking")
+        val savings = accounts.create("Savings")
+        val card = accounts.create("Credit Card")
+        val salary = categories.create("Salary", CategoryType.INCOME)
+        val expenses = listOf("Rent", "Groceries", "Transport", "Dining", "Health", "Clothes", "Gifts", "Pets", "Books")
+            .associateWith { categories.create(it, CategoryType.EXPENSE) }
+        suspend fun add(value: Long, date: String, account: Long, category: Long, note: String = "") =
+            ledger.create(EntryDraft(value, note, dt(date), Movement.Transaction(account, category)))
+        for (month in 1..6) {
+            add(420_000, "2024-0$month-05T09:00:00", checking, salary, "Salary")
+            add(150_000, "2024-0$month-06T09:00:00", checking, expenses.getValue("Rent"))
+            expenses.values.drop(1).forEachIndexed { i, id ->
+                add(48_000L / (i + 1) + month * 1_100, "2024-0$month-1${i % 5}T18:30:00", card, id)
+            }
+            ledger.create(
+                EntryDraft(80_000, "Monthly saving", dt("2024-0$month-07T10:00:00"), Movement.Transfer(checking, savings)),
+            )
+        }
+        schedules.create(
+            EntryDraft(150_000, "Rent", dt("2024-06-06T09:00:00"), Movement.Transaction(checking, expenses.getValue("Rent"))),
+            RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 12),
+        )
+        schedules.create(
+            EntryDraft(420_000, "Salary", dt("2024-07-05T09:00:00"), Movement.Transaction(checking, salary)),
+            RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = null),
+        )
+        schedules.create(EntryDraft(80_000, "", dt("2024-06-15T18:00:00"), Movement.Transfer(checking, savings)), null)
+    }
+
+    @Test
+    fun `starting from nothing, records an expense`() {
+        waitFor("No accounts yet. Tap + to add your first one.")
+        tapIcon("New account")
+        tapIcon("Save")
+        compose.onNodeWithText("Account name is required").assertIsDisplayed()
+        type("Account Name", "Wallet")
+        tapIcon("Save")
+        waitFor("Wallet")
+
+        tap("Settings")
+        tap("Categories")
+        tapIcon("New category")
+        type("Category Name", "Food")
+        tapIcon("Save")
+        waitFor("Food")
+
+        tap("Home")
+        tap("Wallet")
+        tapIcon("New transaction")
+        waitFor("Value")
+        tapIcon("Save")
+        waitFor("Value is required")
+        type("Value", "12,50")
+        choose("Type", "Expense")
+        choose("Category", "Food")
+        screenshot("transaction-form")
+        tapIcon("Save")
+        waitFor("-$12.50")
+        compose.onNodeWithText("Category: Food (Expense)", substring = true).assertExists()
+
+        tap("$12.50")
+        waitFor("Edit Transaction")
+        compose.onNodeWithText("Delete").performScrollTo().performClick()
+        tap("Delete permanently")
+        waitFor("No transactions yet. Tap + to add one.")
+    }
+
+    @Test
+    fun `content stays clear of the system bars`() {
+        waitFor("No accounts yet. Tap + to add your first one.")
+        // Landscape-like: status bar on top, navigation buttons on the left.
+        val bars = Insets.of(150, 120, 0, 0)
+        compose.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemBars(), bars).build()
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)
+        }
+        val title = compose.onNodeWithText("Accounts").fetchSemanticsNode().boundsInRoot
+        assertTrue("title top is ${title.top}", title.top >= bars.top)
+        assertTrue("title left is ${title.left}", title.left >= bars.left)
+        val content = compose.onNodeWithText("No accounts yet", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("content left is ${content.left}", content.left >= bars.left)
+    }
+
+    @Test
+    fun `paying a due schedule records it and moves it on`() {
+        seed()
+        waitFor("Checking")
+        screenshot("accounts")
+        tap("Schedule")
+        waitFor("Due")
+        screenshot("schedules")
+        compose.onNodeWithText("Payment: 1 of 12", substring = true).assertExists()
+        compose.onAllNodesWithText("$1,500.00").onFirst().performClick()
+        waitFor("Pay Scheduled Transaction")
+        tapIcon("Save")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Payment: 2 of 12", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        tap("Home")
+        tap("Checking")
+        waitFor("$800.00")
+        compose.onAllNodesWithText("Transfer to: Savings", substring = true).onFirst().assertExists()
+        screenshot("ledger")
+    }
+
+    @Test
+    fun `a repeating transfer can be scheduled`() {
+        seed()
+        tap("Schedule")
+        waitFor("Due")
+        tapIcon("New scheduled transaction")
+        tap("Transfer")
+        waitFor("To")
+        type("Value", "25")
+        choose("To", "Savings")
+        choose("From", "Credit Card")
+        compose.onNodeWithText("Repeat").performScrollTo().performClick()
+        choose("Frequency", "Weeks")
+        type("Interval", "2")
+        compose.onNodeWithText("Infinite Repeat").performScrollTo().performClick()
+        screenshot("schedule-form")
+        tapIcon("Save")
+        waitFor("Scheduled Transactions")
+        waitFor("$25.00")
+        compose.onNodeWithText("From: Credit Card", substring = true).assertExists()
+    }
+
+    @Test
+    fun `cashflow and statistics reports`() {
+        seed()
+        tap("Reports")
+        waitFor("Cashflow")
+        screenshot("reports")
+        tap("Cashflow")
+        waitFor("All accounts")
+        tap("All accounts")
+        tap("Deselect all")
+        tapIcon("Back")
+        waitFor("No accounts selected")
+        tapIcon("Show report")
+        waitFor("Please select at least one account for this report.")
+        tap("OK")
+        tap("No accounts selected")
+        tap("Checking")
+        tapIcon("Back")
+        waitFor("1 of 3 accounts")
+        screenshot("report-options")
+        tapIcon("Show report")
+        waitFor("Historical · Months · Last 6 months")
+        waitFor("$4,200.00")
+        tapIcon("Jun 2024\nIncomes: $4,200.00 · Expenses: $1,500.00")
+        screenshot("cashflow")
+
+        tapIcon("Back")
+        waitFor("Breakdown")
+        choose("Breakdown", "Weeks")
+        waitFor("Weeks")
+        tapIcon("Show report")
+        waitFor("Historical · Weeks · Last 6 months")
+        waitFor("01/01/2024")
+        compose.onNodeWithContentDescription("10/06/2024", substring = true).assertIsDisplayed()
+        screenshot("cashflow-weeks")
+
+        tapIcon("Back")
+        waitFor("1 of 3 accounts")
+        tapIcon("Back")
+        tap("Statistics")
+        waitFor("All accounts")
+        tap("Forecast")
+        waitFor("Next 3 months")
+        tapIcon("Show report")
+        waitFor("Forecast · Next 3 months")
+        waitFor("Net worth")
+        screenshot("statistics")
+    }
+
+    @Test
+    fun `category reports`() {
+        seed()
+        tap("Reports")
+        tap("Compare Expense Categories")
+        waitFor("All categories")
+        tapIcon("Show report")
+        waitFor("Rent")
+        waitFor("$9,000.00")
+        screenshot("pie")
+        tapIcon("Back")
+        waitFor("Chart type")
+        choose("Chart type", "Bar")
+        waitFor("Bar")
+        tapIcon("Show report")
+        waitFor("$9,000.00")
+        screenshot("bars")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-night-xhdpi")
+    fun `dark theme`() {
+        seed()
+        waitFor("Checking")
+        tap("Schedule")
+        waitFor("Due")
+        screenshot("dark-schedules")
+        tap("Reports")
+        tap("Expense Category Over Time")
+        waitFor("All categories")
+        tapIcon("Show report")
+        waitFor("Historical · Months · Last 6 months")
+        screenshot("dark-over-time")
+    }
+}

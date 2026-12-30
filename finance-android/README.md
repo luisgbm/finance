@@ -1,0 +1,74 @@
+# Finance — Android app
+
+A native Android version of [`finance-tauri`](../finance-tauri): accounts, categories, transactions,
+transfers, scheduled transactions and six reports. It is **single-user and fully offline**. There is
+no login and no server, and the app does not request the internet permission.
+
+| Concern | Choice |
+|---|---|
+| UI | Kotlin, Jetpack Compose, Material 3 (light and dark) |
+| Architecture | MVVM: one `ViewModel` per screen exposing `StateFlow` |
+| Database | Room on SQLite |
+| Dependency injection | Hilt |
+| Navigation | Navigation Compose with type-safe routes |
+| Report options | DataStore |
+
+## Build and run
+
+You need JDK 21 and an Android SDK with platform 37.0. Open this folder in Android Studio, or set
+`sdk.dir` in `local.properties` (or `ANDROID_HOME`) and use the command line:
+
+```bash
+./gradlew installDebug          # build and install on a connected device or emulator
+./gradlew testDebugUnitTest     # all tests; no device needed
+./gradlew assembleRelease       # minified APK, unsigned
+```
+
+Runs on Android 8.0 (API 26) and later.
+
+The Compose BOM is held at `2026.09.00` because later versions need SDK platform 37.1.
+
+## Structure
+
+```
+app/src/main/java/com/luisgbm/finance/
+├── domain/       models, money, repeat dates and report calculations (plain Kotlin)
+├── data/
+│   ├── local/       Room entities, DAOs and database
+│   └── repository/  what the ViewModels use
+├── di/           Hilt modules
+└── ui/           a package per feature, each screen next to its ViewModel
+```
+
+Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → Compose.
+
+- Money is stored as **integer cents**, and balances are computed, never stored.
+- Transactions and transfers share one id sequence, so an id is unique across both.
+- Paying a schedule records the entry and moves the schedule on in a single database transaction.
+- Table names, columns and text formats match finance-tauri's. There is no import yet.
+- Room exports its schema to `app/schemas`. Changing an entity needs a version bump and a migration.
+
+## Differences from finance-tauri
+
+- A transfer in an account's list names the account the money **went to**. finance-tauri shows the
+  account you are already looking at.
+- Forecasts work out each repeat from the schedule's first date, as paying does. A schedule on the
+  31st therefore returns to the 31st after February instead of staying on the 29th.
+- Deleting asks for confirmation.
+- Selecting all accounts or categories in a report also covers ones created later.
+- Amounts accept `,` or `.` as the decimal separator.
+- After paying a schedule you return to the schedule list.
+- The bar version of the category comparison is horizontal, and the pie groups everything after the
+  seventh category under one "Other" color.
+
+As in finance-tauri, editing a repeating schedule **restarts its payment count**.
+
+## Privacy
+
+Cloud backup is turned off so financial data stays on the device. Android's direct device-to-device
+transfer still works (Android 12 and later). Uninstalling the app deletes its data.
+
+## Tests
+
+Tests run on the JVM with Robolectric. They cover the calculations, the repositories against real
+SQLite, and whole flows through the UI. The UI tests save screenshots to `app/build/screenshots`.

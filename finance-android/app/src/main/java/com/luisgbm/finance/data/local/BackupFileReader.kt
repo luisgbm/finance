@@ -50,6 +50,7 @@ class BackupFileReader(private val file: File) {
                 date = date("date"),
                 accountId = long("account"),
                 categoryId = long("category"),
+                pending = pending(),
             )
         }
         val transfers = rows("transfers") {
@@ -60,6 +61,7 @@ class BackupFileReader(private val file: File) {
                 value = long("value"),
                 description = textOrNull("description").orEmpty(),
                 date = date("date"),
+                pending = pending(),
             )
         }
         val sequence = rows("seq_tx_tr") { long("id") }
@@ -110,6 +112,9 @@ class BackupFileReader(private val file: File) {
             },
         )
     }
+
+    /** The column is missing from finance-tauri's files and from this app's version 1. */
+    private fun Cursor.pending(): Boolean = getColumnIndex("pending").let { it >= 0 && getInt(it) != 0 }
 
     private fun categoryType(text: String): CategoryType = requireNotNull(converters.textToCategoryType(text))
 

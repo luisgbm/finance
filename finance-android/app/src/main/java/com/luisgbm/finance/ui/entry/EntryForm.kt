@@ -26,6 +26,7 @@ data class EntryForm(
     val accountId: Long? = null,
     val toAccountId: Long? = null,
     val fromAccountId: Long? = null,
+    val pending: Boolean = false,
     val repeat: Boolean = false,
     val frequency: RepeatFrequency? = null,
     val interval: String = "",
@@ -78,6 +79,7 @@ data class EntryForm(
             MovementKind.TRANSACTION -> Movement.Transaction(checkNotNull(accountId), checkNotNull(categoryId))
             MovementKind.TRANSFER -> Movement.Transfer(checkNotNull(fromAccountId), checkNotNull(toAccountId))
         },
+        pending = pending,
     )
 
     /** Only call on a form that passes [validate]. */
@@ -98,6 +100,7 @@ data class EntryForm(
             categoryType = transaction.categoryType,
             categoryId = transaction.categoryId,
             accountId = transaction.accountId,
+            pending = transaction.pending,
         )
 
         fun of(transfer: Transfer) = EntryForm(
@@ -107,6 +110,7 @@ data class EntryForm(
             description = transfer.description,
             toAccountId = transfer.destinationAccountId,
             fromAccountId = transfer.originAccountId,
+            pending = transfer.pending,
         )
 
         /** The next occurrence of [schedule] as a one-off entry, ready to be paid. */

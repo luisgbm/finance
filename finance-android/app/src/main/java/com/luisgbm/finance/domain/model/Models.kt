@@ -49,6 +49,8 @@ data class LedgerEntry(
     val accountName: String,
     /** For transfers, the account at the other end. */
     val counterpartName: String?,
+    /** Recorded, but not counted in balances or reports until it is cleared. */
+    val pending: Boolean,
 )
 
 data class Transaction(
@@ -59,6 +61,7 @@ data class Transaction(
     val accountId: Long,
     val categoryId: Long,
     val categoryType: CategoryType,
+    val pending: Boolean,
 )
 
 data class Transfer(
@@ -68,6 +71,7 @@ data class Transfer(
     val date: LocalDateTime,
     val originAccountId: Long,
     val destinationAccountId: Long,
+    val pending: Boolean,
 )
 
 data class ScheduledTransaction(
@@ -107,6 +111,8 @@ data class EntryDraft(
     val description: String,
     val date: LocalDateTime,
     val movement: Movement,
+    /** Has no meaning for schedules. */
+    val pending: Boolean = false,
 )
 
 data class RepeatRule(

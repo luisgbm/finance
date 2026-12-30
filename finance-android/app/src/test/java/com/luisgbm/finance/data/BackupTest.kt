@@ -27,6 +27,7 @@ import com.luisgbm.finance.domain.report.ReportOptions
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,6 +79,8 @@ class BackupTest {
         val transfer = EntryDraft(500, "", dt("2024-02-01T10:00:00"), Movement.Transfer(bank, wallet))
         ledger.create(expense)
         ledger.create(transfer)
+        ledger.create(expense.copy(pending = true))
+        ledger.create(transfer.copy(pending = true))
         schedules.create(transfer, null)
         val id = schedules.create(expense, RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 3))
         schedules.pay(id, expense)
@@ -149,6 +152,49 @@ class BackupTest {
         assertEquals(dt("2024-02-29T09:00:00"), schedules.schedules.first().single().nextDate)
         val id = ledger.create(EntryDraft(1, "", dt("2024-03-01T00:00:00"), Movement.Transaction(3, 2)))
         assertEquals(9, id)
+    }
+
+    /** Version 1 exactly as released, from its exported schema. */
+    private fun createVersion1Database() = sqlite {
+        val schema = JSONObject(File("schemas/${FinanceDatabase::class.java.name}/1.json").readText())
+            .getJSONObject("database")
+        val tables = schema.getJSONArray("entities")
+        for (i in 0 until tables.length()) {
+            val table = tables.getJSONObject(i)
+            fun create(json: JSONObject) =
+                execSQL(json.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+            create(table)
+            table.optJSONArray("indices")?.let { for (j in 0 until it.length()) create(it.getJSONObject(j)) }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) execSQL(setup.getString(i))
+        version = 1
+        execSQL("INSERT INTO accounts VALUES (1, 'Bank'), (2, 'Cash')")
+        execSQL("INSERT INTO categories VALUES (1, 'income', 'Salary')")
+        execSQL("INSERT INTO transactions VALUES (1, 1000, 'Pay', '2024-01-05 09:00:00', 1, 1)")
+        execSQL("INSERT INTO transfers VALUES (2, 1, 2, 300, '', '2024-01-06 09:00:00')")
+    }
+
+    private val version1Balances = listOf("Bank" to 700L, "Cash" to 300L)
+
+    @Test
+    fun `updating the app keeps the data of version 1`() = runBlocking {
+        createVersion1Database()
+        val upgraded = Room.databaseBuilder(context, FinanceDatabase::class.java, file.path).build()
+        try {
+            val all = AccountRepository(upgraded.accountDao()).accounts.first()
+            assertEquals(version1Balances, all.map { it.name to it.balance })
+            assertTrue(upgraded.backupDao().readAll().run { transactions.none { it.pending } && transfers.none { it.pending } })
+        } finally {
+            upgraded.close()
+        }
+    }
+
+    @Test
+    fun `imports a file exported by version 1`() = runBlocking {
+        createVersion1Database()
+        import()
+        assertEquals(version1Balances, accounts.accounts.first().map { it.name to it.balance })
     }
 
     @Test

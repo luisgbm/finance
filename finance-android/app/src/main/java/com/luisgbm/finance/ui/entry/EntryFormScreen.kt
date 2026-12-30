@@ -1,11 +1,13 @@
 package com.luisgbm.finance.ui.entry
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +77,13 @@ fun EntryFormScreen(
                 "Description", form.description,
                 onValueChange = { text -> viewModel.edit { it.copy(description = text) } },
             )
-            if (canRepeat) RepeatFields(state, form, viewModel::edit)
+            if (canRepeat) {
+                RepeatFields(state, form, viewModel::edit)
+            } else {
+                SwitchRow("Pending", form.pending, hint = "Not counted in the balance until you clear it") { checked ->
+                    viewModel.edit { it.copy(pending = checked) }
+                }
+            }
             if (onDelete != null) {
                 DeleteButton(
                     title = if (canRepeat) "Delete this schedule?" else "Delete this ${form.kind.name.lowercase()}?",
@@ -153,12 +161,21 @@ private fun RepeatFields(state: EntryFormUiState, form: EntryForm, edit: ((Entry
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            if (hint != null) {
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }

@@ -7,6 +7,8 @@ import com.luisgbm.finance.data.local.FinanceDatabase
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
+import com.luisgbm.finance.data.repository.ReportRepository
+import com.luisgbm.finance.data.repository.ReportResult
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.Category
@@ -16,6 +18,11 @@ import com.luisgbm.finance.domain.model.EntryType
 import com.luisgbm.finance.domain.model.Movement
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.RepeatRule
+import com.luisgbm.finance.domain.report.ReportKind
+import com.luisgbm.finance.domain.report.ReportOptions
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -87,6 +94,41 @@ class RepositoryTest {
         assertEquals(EntryType.TRANSFER_INCOME, incoming.type)
         assertEquals("Checking", incoming.counterpartName)
         assertEquals("both legs of the transfer", 4, ledger.allEntries().first().size)
+    }
+
+    @Test
+    fun `pending entries count only once cleared`() = runBlocking {
+        val a = accounts.create("A")
+        val b = accounts.create("B")
+        val food = categories.create("Food", CategoryType.EXPENSE)
+        val expense = transaction(100, "2024-01-01T10:00:00", a, food)
+        val move = transfer(500, "2024-01-02T10:00:00", a, b)
+        val expenseId = ledger.create(expense.copy(pending = true))
+        val moveId = ledger.create(move.copy(pending = true))
+        assertEquals(0, balance(a))
+        assertEquals(0, balance(b))
+        assertTrue(ledger.allEntries().first().all { it.pending })
+        assertEquals(true, ledger.getTransaction(expenseId)?.pending)
+        assertEquals(true, ledger.getTransfer(moveId)?.pending)
+
+        ledger.update(expenseId, expense)
+        ledger.update(moveId, move)
+        assertEquals(-600, balance(a))
+        assertEquals(500, balance(b))
+    }
+
+    @Test
+    fun `reports leave pending entries out`() = runBlocking {
+        val a = accounts.create("A")
+        val food = categories.create("Food", CategoryType.EXPENSE)
+        ledger.create(transaction(100, "2024-01-01T10:00:00", a, food))
+        ledger.create(transaction(900, "2024-01-02T10:00:00", a, food).copy(pending = true))
+        val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
+        val reports = ReportRepository(accounts, ledger, schedules, clock)
+        val result = reports.build(ReportKind.STATISTICS, ReportOptions()) as ReportResult.Stats
+        assertEquals(100, result.statistics.expenses.total)
+        assertEquals(0, result.statistics.highestNetWorth)
+        assertEquals(-100, result.statistics.lowestNetWorth)
     }
 
     @Test

@@ -72,8 +72,9 @@ class ReportRepository @Inject constructor(
         }
     }
 
+    /** Leaves out pending entries, as balances do. */
     private suspend fun entries(filter: (LedgerEntry) -> Boolean): List<ReportItem> =
-        ledger.allEntries().first().filter(filter).map { it.toReportItem() }
+        ledger.allEntries().first().filter { !it.pending && filter(it) }.map { it.toReportItem() }
 
     private fun ReportOptions.includes(kind: ReportKind, entry: LedgerEntry) =
         includes(if (kind.categoryType != null) entry.categoryId else entry.accountId)

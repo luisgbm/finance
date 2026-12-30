@@ -14,14 +14,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AccountDao {
-    /** Balances are never stored: income - expenses - transfers out + transfers in. */
+    /** Balances are never stored: income - expenses - transfers out + transfers in, without pending ones. */
     @Query(
         """
         SELECT a.id, a.name,
             COALESCE((SELECT SUM(CASE c.categorytype WHEN 'income' THEN t.value ELSE -t.value END)
-                FROM transactions t JOIN categories c ON c.id = t.category WHERE t.account = a.id), 0)
-            - COALESCE((SELECT SUM(value) FROM transfers WHERE origin_account = a.id), 0)
-            + COALESCE((SELECT SUM(value) FROM transfers WHERE destination_account = a.id), 0) AS balance
+                FROM transactions t JOIN categories c ON c.id = t.category WHERE t.account = a.id AND NOT t.pending), 0)
+            - COALESCE((SELECT SUM(value) FROM transfers WHERE origin_account = a.id AND NOT pending), 0)
+            + COALESCE((SELECT SUM(value) FROM transfers WHERE destination_account = a.id AND NOT pending), 0) AS balance
         FROM accounts a
         ORDER BY a.name COLLATE NOCASE, a.id
         """
@@ -60,19 +60,22 @@ interface LedgerDao {
         """
         SELECT t.id AS id, t.value AS value, t.description AS description, t.date AS date,
             c.categorytype AS type, c.id AS categoryId, c.name AS categoryName,
-            a.id AS accountId, a.name AS accountName, NULL AS counterpartName
+            a.id AS accountId, a.name AS accountName, NULL AS counterpartName,
+            t.pending AS pending
         FROM transactions t
         JOIN categories c ON c.id = t.category
         JOIN accounts a ON a.id = t.account
         WHERE :accountId IS NULL OR t.account = :accountId
         UNION ALL
-        SELECT tr.id, tr.value, tr.description, tr.date, 'transfer_expense', NULL, NULL, o.id, o.name, d.name
+        SELECT tr.id, tr.value, tr.description, tr.date, 'transfer_expense', NULL, NULL, o.id, o.name, d.name,
+            tr.pending
         FROM transfers tr
         JOIN accounts o ON o.id = tr.origin_account
         JOIN accounts d ON d.id = tr.destination_account
         WHERE :accountId IS NULL OR tr.origin_account = :accountId
         UNION ALL
-        SELECT tr.id, tr.value, tr.description, tr.date, 'transfer_income', NULL, NULL, d.id, d.name, o.name
+        SELECT tr.id, tr.value, tr.description, tr.date, 'transfer_income', NULL, NULL, d.id, d.name, o.name,
+            tr.pending
         FROM transfers tr
         JOIN accounts o ON o.id = tr.origin_account
         JOIN accounts d ON d.id = tr.destination_account
@@ -85,7 +88,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT t.id, t.value, t.description, t.date, t.account AS accountId, t.category AS categoryId,
-            c.categorytype AS categoryType
+            c.categorytype AS categoryType, t.pending
         FROM transactions t JOIN categories c ON c.id = t.category
         WHERE t.id = :id
         """
@@ -95,7 +98,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT id, value, description, date, origin_account AS originAccountId,
-            destination_account AS destinationAccountId
+            destination_account AS destinationAccountId, pending
         FROM transfers WHERE id = :id
         """
     )

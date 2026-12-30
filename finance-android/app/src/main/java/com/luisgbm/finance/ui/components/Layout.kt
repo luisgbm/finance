@@ -39,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +54,7 @@ private val ContentWidth = 600.dp
 
 data class TabSpec(val label: String, val icon: ImageVector? = null)
 
-/** A screen with the app's colored top bar and, optionally, tabs beneath it. */
+/** A screen with the app's colored top bar and, optionally, tabs or [belowTitle] beneath it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceScaffold(
@@ -62,6 +64,7 @@ fun FinanceScaffold(
     tabs: List<TabSpec> = emptyList(),
     selectedTab: Int = 0,
     onSelectTab: (Int) -> Unit = {},
+    belowTitle: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = LocalFinanceColors.current
@@ -88,6 +91,7 @@ fun FinanceScaffold(
                         actionIconContentColor = colors.onAppBar,
                     ),
                 )
+                belowTitle()
                 if (tabs.isNotEmpty()) {
                     PrimaryTabRow(
                         selectedTabIndex = selectedTab,
@@ -146,6 +150,18 @@ fun FormColumn(padding: PaddingValues, content: @Composable ColumnScope.() -> Un
             content = content,
         )
     }
+}
+
+/** Heads a group of cards in a list. */
+@Composable
+fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().semantics { heading() },
+    )
 }
 
 @Composable

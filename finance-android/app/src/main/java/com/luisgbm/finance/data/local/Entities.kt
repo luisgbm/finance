@@ -40,6 +40,7 @@ data class TransactionEntity(
     val date: LocalDateTime,
     @ColumnInfo(name = "account", index = true) val accountId: Long,
     @ColumnInfo(name = "category", index = true) val categoryId: Long,
+    @ColumnInfo(defaultValue = "0") val pending: Boolean,
 )
 
 @Entity(
@@ -56,6 +57,7 @@ data class TransferEntity(
     val value: Long,
     val description: String,
     val date: LocalDateTime,
+    @ColumnInfo(defaultValue = "0") val pending: Boolean,
 )
 
 @Entity(

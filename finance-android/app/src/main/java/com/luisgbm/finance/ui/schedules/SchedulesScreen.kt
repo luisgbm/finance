@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +38,7 @@ import com.luisgbm.finance.ui.components.EmptyMessage
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.LabeledLines
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.SectionTitle
 import com.luisgbm.finance.ui.components.display
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -85,13 +85,7 @@ fun SchedulesScreen(
             }
             groups.orEmpty().forEach { group ->
                 item(key = group.date.toString()) {
-                    Text(
-                        if (group.isToday) "Today" else group.date.display(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    SectionTitle(if (group.isToday) "Today" else group.date.display())
                 }
                 items(group.items, key = { it.schedule.id }) { item ->
                     ScheduleCard(

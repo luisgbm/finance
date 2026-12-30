@@ -8,9 +8,11 @@ import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -200,7 +202,7 @@ class FinanceAppTest {
         waitFor("Edit Transaction")
         compose.onNodeWithText("Delete").performScrollTo().performClick()
         tap("Delete permanently")
-        waitFor("No transactions yet. Tap + to add one.")
+        waitFor("No cleared transactions yet. Tap + to add one.")
     }
 
     @Test
@@ -329,6 +331,40 @@ class FinanceAppTest {
         tapIcon("Show report")
         waitFor("$9,000.00")
         screenshot("bars")
+    }
+
+    @Test
+    fun `an account shows cleared, pending and forecast entries`() {
+        seed()
+        tap("Checking")
+        waitFor("This Month")
+        waitFor("$11,400.00")
+        compose.onNodeWithText("Cleared").assertIsSelected()
+        screenshot("ledger-cleared")
+
+        // Flag the newest entry, the transfer to Savings, as pending.
+        compose.onAllNodesWithText("$800.00").onFirst().performClick()
+        waitFor("Edit Transfer")
+        compose.onNodeWithText("Pending", substring = true).performScrollTo().performClick()
+        screenshot("pending-switch")
+        tapIcon("Save")
+        waitFor("$12,200.00")
+
+        tap("Pending")
+        waitFor("$11,400.00")
+        compose.onNode(hasText("Pending") and isHeading()).assertIsDisplayed()
+        screenshot("ledger-pending")
+
+        // Overdue and July rent, July salary and the transfer due today.
+        tap("Forecast")
+        waitFor("$11,800.00")
+        compose.onNode(hasText("Forecast") and isHeading()).assertIsDisplayed()
+        screenshot("ledger-forecast")
+
+        // The other account's side of the pending transfer.
+        tapIcon("Back")
+        tap("Savings")
+        waitFor("$4,000.00")
     }
 
     /** Answers the system file picker that is currently open. */

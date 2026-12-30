@@ -52,10 +52,12 @@ class LedgerRepository @Inject constructor(
     suspend fun deleteTransfer(id: Long) = dao.deleteTransfer(id)
 
     private fun EntryDraft.toTransaction(id: Long, movement: Movement.Transaction) =
-        TransactionEntity(id, value, description, date, movement.accountId, movement.categoryId)
+        TransactionEntity(id, value, description, date, movement.accountId, movement.categoryId, pending)
 
     private fun EntryDraft.toTransfer(id: Long, movement: Movement.Transfer): TransferEntity {
         require(movement.originAccountId != movement.destinationAccountId) { "Transfer to the same account" }
-        return TransferEntity(id, movement.originAccountId, movement.destinationAccountId, value, description, date)
+        return TransferEntity(
+            id, movement.originAccountId, movement.destinationAccountId, value, description, date, pending,
+        )
     }
 }

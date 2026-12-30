@@ -44,6 +44,9 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
 
 - Money is stored as **integer cents**, and balances are computed, never stored.
 - Transactions and transfers share one id sequence, so an id is unique across both.
+- An account can be viewed as **Cleared**, **Pending** or **Forecast**, each adding to the one before:
+  pending entries, then unpaid scheduled ones up to 30 days ahead (including overdue ones). Balances
+  elsewhere and reports count cleared entries only.
 - Paying a schedule records the entry and moves the schedule on in a single database transaction.
 - Table names, columns and text formats match finance-tauri's.
 - Room exports its schema to `app/schemas`. Changing an entity needs a version bump and a migration.
@@ -54,6 +57,7 @@ Data flows one way: Room `Flow` → repository → `ViewModel` `StateFlow` → C
   account you are already looking at.
 - Forecasts work out each repeat from the schedule's first date, as paying does. A schedule on the
   31st therefore returns to the 31st after February instead of staying on the 29th.
+- Transactions and transfers can be pending, and accounts have a forecast.
 - Deleting asks for confirmation.
 - Selecting all accounts or categories in a report also covers ones created later.
 - Amounts accept `,` or `.` as the decimal separator.

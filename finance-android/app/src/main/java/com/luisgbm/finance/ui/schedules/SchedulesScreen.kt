@@ -155,7 +155,7 @@ private fun ScheduleCard(item: ScheduleItem, onEdit: () -> Unit, onPay: () -> Un
             },
             headlineContent = {
                 Text(
-                    formatMoney(schedule.value),
+                    formatMoney(schedule.value, schedule.currency),
                     style = MaterialTheme.typography.titleLarge,
                     color = when (schedule.categoryType) {
                         CategoryType.EXPENSE -> colors.expenseText
@@ -182,6 +182,7 @@ private fun ScheduledTransaction.details(): List<Pair<String, String>> = buildLi
             add("From" to originAccountName.orEmpty())
         }
     }
+    other?.let { add((if (kind == MovementKind.TRANSFER) "Received" else "Original value") to formatMoney(it)) }
     if (repeat) {
         val total = if (infiniteRepeat == true) "(infinite)" else endAfterRepeats.toString()
         add("Payment" to "${(currentRepeatCount ?: 0) + 1} of $total")

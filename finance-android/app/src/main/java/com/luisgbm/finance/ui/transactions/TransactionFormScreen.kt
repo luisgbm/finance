@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.toRoute
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.ui.entry.EntryForm
@@ -24,8 +25,9 @@ class TransactionFormViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
+    currencies: CurrencyRepository,
     clock: Clock,
-) : EntryFormViewModel(accounts, categories) {
+) : EntryFormViewModel(accounts, categories, currencies) {
     private val route = savedStateHandle.toRoute<EntryFormRoute>()
     val isNew = route.id == NEW_ID
 

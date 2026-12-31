@@ -83,7 +83,7 @@ internal fun axisStep(max: Long): Long {
  * visible, so years of daily data stay smooth. Tapping a group shows its exact amounts.
  */
 @Composable
-fun ColumnChart(groups: List<ChartGroup>, series: List<ChartSeries>, startAtEnd: Boolean) {
+fun ColumnChart(groups: List<ChartGroup>, series: List<ChartSeries>, currency: String, startAtEnd: Boolean) {
     val step = remember(groups) { axisStep(groups.maxOf { it.values.max() }) }
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     val listState = rememberLazyListState(if (startAtEnd) groups.lastIndex else 0)
@@ -95,14 +95,14 @@ fun ColumnChart(groups: List<ChartGroup>, series: List<ChartSeries>, startAtEnd:
             }
         }
         Text(
-            text = selected?.let(groups::getOrNull)?.describe(series) ?: "Tap a column for exact amounts.",
+            text = selected?.let(groups::getOrNull)?.describe(series, currency) ?: "Tap a column for exact amounts.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             minLines = 2,
             modifier = Modifier.padding(vertical = 8.dp),
         )
         Row {
-            YAxis(step)
+            YAxis(step, currency)
             BoxWithConstraints(Modifier.weight(1f)) {
                 val minGroupWidth = with(LocalDensity.current) { LabelCharWidth.toDp() } * groups.maxOf { it.label.length }
                 val fitting = maxWidth / minGroupWidth
@@ -114,6 +114,7 @@ fun ColumnChart(groups: List<ChartGroup>, series: List<ChartSeries>, startAtEnd:
                         ChartColumn(
                             group = group,
                             series = series,
+                            currency = currency,
                             axisMax = step * TICKS,
                             isSelected = index == selected,
                             onClick = { selected = if (selected == index) null else index },
@@ -126,16 +127,16 @@ fun ColumnChart(groups: List<ChartGroup>, series: List<ChartSeries>, startAtEnd:
     }
 }
 
-private fun ChartGroup.describe(series: List<ChartSeries>): String =
-    label + "\n" + series.zip(values) { s, value -> "${s.name}: ${formatMoney(value)}" }.joinToString(" · ")
+private fun ChartGroup.describe(series: List<ChartSeries>, currency: String): String =
+    label + "\n" + series.zip(values) { s, value -> "${s.name}: ${formatMoney(value, currency)}" }.joinToString(" · ")
 
 @Composable
-private fun YAxis(step: Long) {
+private fun YAxis(step: Long, currency: String) {
     // Hidden from screen readers: every column already announces its exact amounts.
     Box(Modifier.width(AxisWidth).height(PlotHeight + PlotTopPadding).clearAndSetSemantics {}) {
         for (tick in 0..TICKS) {
             Text(
-                formatMoneyCompact(step * tick),
+                formatMoneyCompact(step * tick, currency),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
@@ -152,6 +153,7 @@ private fun YAxis(step: Long) {
 private fun ChartColumn(
     group: ChartGroup,
     series: List<ChartSeries>,
+    currency: String,
     axisMax: Long,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -159,7 +161,7 @@ private fun ChartColumn(
 ) {
     val grid = LocalFinanceColors.current.grid
     val highlight = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
-    val description = group.describe(series)
+    val description = group.describe(series, currency)
     Column(
         modifier = modifier
             .clickable(onClick = onClick)
@@ -217,7 +219,7 @@ private fun percentOf(value: Long, total: Long): String =
  * are more categories than that, the smallest share an "Other" slice; the list names every one.
  */
 @Composable
-fun CategoryPieChart(totals: List<CategoryTotal>) {
+fun CategoryPieChart(totals: List<CategoryTotal>, currency: String) {
     val colors = LocalFinanceColors.current
     val surface = MaterialTheme.colorScheme.surface
     val sum = totals.sumOf { it.value }
@@ -269,7 +271,7 @@ fun CategoryPieChart(totals: List<CategoryTotal>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 12.dp),
                 )
-                Text(formatMoney(item.value))
+                Text(formatMoney(item.value, currency))
             }
         }
     }
@@ -277,7 +279,7 @@ fun CategoryPieChart(totals: List<CategoryTotal>) {
 
 /** Horizontal bars, which leave room for long category names. */
 @Composable
-fun CategoryBarChart(totals: List<CategoryTotal>, color: Color) {
+fun CategoryBarChart(totals: List<CategoryTotal>, currency: String, color: Color) {
     val max = totals.maxOf { it.value }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         totals.forEach { item ->
@@ -289,7 +291,7 @@ fun CategoryBarChart(totals: List<CategoryTotal>, color: Color) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
-                    Text(formatMoney(item.value))
+                    Text(formatMoney(item.value, currency))
                 }
                 Box(
                     Modifier

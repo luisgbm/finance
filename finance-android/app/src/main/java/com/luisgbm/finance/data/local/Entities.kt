@@ -4,10 +4,20 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
+import com.luisgbm.finance.domain.DEFAULT_CURRENCY
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.MovementKind
 import java.time.LocalDateTime
+
+/** The currencies the user has added. Rates are only for totals; entries keep their own. */
+@Entity(tableName = "currencies")
+data class CurrencyEntity(
+    @PrimaryKey val code: String,
+    @ColumnInfo(name = "is_main") val isMain: Boolean,
+    @ColumnInfo(name = "per_usd") val perUsd: Double?,
+    @ColumnInfo(name = "rates_at") val ratesAt: LocalDateTime?,
+)
 
 @Entity(tableName = "account_groups")
 data class AccountGroupEntity(
@@ -30,6 +40,7 @@ data class AccountEntity(
     @ColumnInfo(defaultValue = "0") val position: Int,
     /** What was in the account before its first entry; negative for a debt. */
     @ColumnInfo(name = "opening_balance", defaultValue = "0") val openingBalance: Long,
+    @ColumnInfo(defaultValue = DEFAULT_CURRENCY) val currency: String,
 )
 
 @Entity(tableName = "categories")
@@ -58,6 +69,10 @@ data class TransactionEntity(
     @ColumnInfo(name = "account", index = true) val accountId: Long,
     @ColumnInfo(name = "category", index = true) val categoryId: Long,
     @ColumnInfo(defaultValue = "0") val pending: Boolean,
+    /** Set together, if it was made in a currency other than the account's. [value] is in the account's. */
+    @ColumnInfo(name = "original_value") val originalValue: Long?,
+    @ColumnInfo(name = "original_currency") val originalCurrency: String?,
+    @ColumnInfo(name = "exchange_rate") val exchangeRate: Double?,
 )
 
 @Entity(
@@ -75,6 +90,9 @@ data class TransferEntity(
     val description: String,
     val date: LocalDateTime,
     @ColumnInfo(defaultValue = "0") val pending: Boolean,
+    /** What arrives, if that isn't [value] because the accounts have different currencies. */
+    @ColumnInfo(name = "destination_value") val destinationValue: Long?,
+    @ColumnInfo(name = "exchange_rate") val exchangeRate: Double?,
 )
 
 @Entity(
@@ -103,4 +121,8 @@ data class ScheduledTransactionEntity(
     @ColumnInfo(name = "end_after_repeats") val endAfterRepeats: Int?,
     @ColumnInfo(name = "current_repeat_count") val currentRepeatCount: Int?,
     @ColumnInfo(name = "next_date") val nextDate: LocalDateTime,
+    @ColumnInfo(name = "original_value") val originalValue: Long?,
+    @ColumnInfo(name = "original_currency") val originalCurrency: String?,
+    @ColumnInfo(name = "destination_value") val destinationValue: Long?,
+    @ColumnInfo(name = "exchange_rate") val exchangeRate: Double?,
 )

@@ -166,7 +166,7 @@ object ReportCalculator {
         fun effect(s: ScheduledTransaction): Long = when (s.kind) {
             MovementKind.TRANSACTION -> (s.categoryType?.toEntryType()?.sign ?: 0) * s.value
             MovementKind.TRANSFER ->
-                (if (selected(s.destinationAccountId)) s.value else 0) -
+                (if (selected(s.destinationAccountId)) s.receivedValue else 0) -
                     (if (selected(s.originAccountId)) s.value else 0)
         }
 

@@ -82,6 +82,10 @@ class ScheduleRepository @Inject constructor(
             endAfterRepeats = rule?.endAfter,
             currentRepeatCount = rule?.let { 0 },
             nextDate = draft.date,
+            originalValue = transaction?.original?.cents,
+            originalCurrency = transaction?.original?.currency,
+            destinationValue = transfer?.destinationValue,
+            exchangeRate = draft.exchangeRate,
         )
     }
 }

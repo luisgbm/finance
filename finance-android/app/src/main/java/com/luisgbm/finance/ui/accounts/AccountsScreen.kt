@@ -39,6 +39,8 @@ import androidx.lifecycle.viewModelScope
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.domain.AccountArrangement
 import com.luisgbm.finance.domain.AccountSection
+import com.luisgbm.finance.domain.CurrencyRates
+import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.Account
 import com.luisgbm.finance.ui.components.EmptyMessage
@@ -89,8 +91,8 @@ fun AccountsScreen(
     BackHandler(enabled = editing) { wantsEditing = false }
 
     FinanceScaffold(
-        title = current?.let { formatMoney(it.netWorth) }.orEmpty(),
-        overline = "Net worth",
+        title = current?.let { it.netWorth?.let(::formatMoney) ?: UNKNOWN_AMOUNT }.orEmpty(),
+        overline = if (current != null && current.netWorth == null) "Net worth (exchange rates needed)" else "Net worth",
         actions = {
             if (editing) {
                 IconButton(onClick = { wantsEditing = false }) {
@@ -117,7 +119,7 @@ fun AccountsScreen(
             else -> ScreenList(padding) {
                 if (current.isEmpty) item { EmptyMessage("No accounts yet. Tap + to add your first one.") }
                 val visible = current.sections.filter { it.group != null || it.accounts.isNotEmpty() }
-                items(visible, key = { it.group?.id ?: "ungrouped" }) { SectionCard(it, onOpen) }
+                items(visible, key = { it.group?.id ?: "ungrouped" }) { SectionCard(it, current.rates, onOpen) }
             }
         }
     }
@@ -150,7 +152,7 @@ private fun AddMenu(onAddAccount: () -> Unit, onAddGroup: () -> Unit) {
 }
 
 @Composable
-private fun SectionCard(section: AccountSection, onOpen: (Long) -> Unit) {
+private fun SectionCard(section: AccountSection, rates: CurrencyRates, onOpen: (Long) -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         if (section.group != null) {
             ListItem(
@@ -160,7 +162,7 @@ private fun SectionCard(section: AccountSection, onOpen: (Long) -> Unit) {
                 headlineContent = {
                     Text(section.group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 },
-                supportingContent = { Balance(section.total, FontWeight.Bold) },
+                supportingContent = { Balance(section.total(rates), FontWeight.Bold) },
             )
             HorizontalDivider()
             if (section.accounts.isEmpty()) {
@@ -180,13 +182,20 @@ private fun SectionCard(section: AccountSection, onOpen: (Long) -> Unit) {
 private fun AccountRow(account: Account, onOpen: () -> Unit) {
     ListItem(
         headlineContent = { Text(account.name) },
-        supportingContent = { Balance(account.balance) },
+        supportingContent = { Balance(Money(account.balance, account.currency)) },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
         modifier = Modifier.clickable(onClick = onOpen),
     )
 }
 
 @Composable
-internal fun Balance(cents: Long, fontWeight: FontWeight? = null) {
-    Text(formatMoney(cents), color = LocalFinanceColors.current.amount(cents), fontWeight = fontWeight)
+internal fun Balance(money: Money?, fontWeight: FontWeight? = null) {
+    Text(
+        money?.let(::formatMoney) ?: UNKNOWN_AMOUNT,
+        color = LocalFinanceColors.current.amount(money?.cents ?: 0),
+        fontWeight = fontWeight,
+    )
 }
+
+/** Shown for a total that needs an exchange rate which has never been looked up. */
+private const val UNKNOWN_AMOUNT = "—"

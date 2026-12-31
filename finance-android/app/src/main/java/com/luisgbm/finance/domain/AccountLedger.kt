@@ -94,7 +94,7 @@ data class AccountLedger(
             }
             return LedgerEntry(
                 id = id,
-                value = value,
+                value = if (type == EntryType.TRANSFER_INCOME) receivedValue else value,
                 description = description,
                 date = nextDate,
                 type = type,
@@ -108,6 +108,9 @@ data class AccountLedger(
                     else -> null
                 },
                 pending = false,
+                currency = account.currency,
+                otherValue = if (type == EntryType.TRANSFER_INCOME) value else other?.cents,
+                otherCurrency = if (type == EntryType.TRANSFER_INCOME) currency else other?.currency,
             )
         }
     }

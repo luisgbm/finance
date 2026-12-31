@@ -59,15 +59,18 @@ fun FormTextField(
     error: String? = null,
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    hint: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = (error ?: hint)?.let { { Text(it) } },
         enabled = enabled,
         singleLine = true,
+        trailingIcon = trailing,
         keyboardOptions = keyboardOptions,
         modifier = modifier.fillMaxWidth(),
     )
@@ -118,6 +121,7 @@ fun <T> DropdownField(
     modifier: Modifier = Modifier,
     error: String? = null,
     enabled: Boolean = true,
+    hint: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -131,7 +135,7 @@ fun <T> DropdownField(
             readOnly = true,
             label = { Text(label) },
             isError = error != null,
-            supportingText = error?.let { { Text(it) } },
+            supportingText = (error ?: hint)?.let { { Text(it) } },
             enabled = enabled,
             singleLine = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },

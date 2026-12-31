@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.luisgbm.finance.domain.AccountArrangement
+import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.ArrangementRow
 import com.luisgbm.finance.ui.components.ScreenList
 
@@ -260,7 +261,7 @@ fun ArrangeAccounts(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 },
-                                supportingContent = { Balance(row.section.total, FontWeight.Bold) },
+                                supportingContent = { Balance(row.section.total(arrangement.rates), FontWeight.Bold) },
                                 trailingContent = {
                                     EditAndDrag(group.name, onEdit = { onEditGroup(group.id) }, handle)
                                 },
@@ -277,7 +278,7 @@ fun ArrangeAccounts(
                     ) {
                         ListItem(
                             headlineContent = { Text(account.name) },
-                            supportingContent = { Balance(account.balance) },
+                            supportingContent = { Balance(Money(account.balance, account.currency)) },
                             trailingContent = {
                                 EditAndDrag(account.name, onEdit = { onEditAccount(account.id) }, handle)
                             },

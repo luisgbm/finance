@@ -137,7 +137,7 @@ fun LedgerScreen(
             ledger?.let {
                 Surface(shape = CircleShape) {
                     Text(
-                        formatMoney(it.total),
+                        formatMoney(it.total, it.account.currency),
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -253,7 +253,7 @@ private fun EntryContent(entry: LedgerEntry, isForecast: Boolean) {
     ListItem(
         headlineContent = {
             Text(
-                formatMoney(entry.value),
+                formatMoney(entry.value, entry.currency),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.amount(entry.type.sign.toLong()),
                 fontStyle = if (isForecast) FontStyle.Italic else null,
@@ -271,6 +271,14 @@ private fun EntryContent(entry: LedgerEntry, isForecast: Boolean) {
                             EntryType.TRANSFER_INCOME -> "Transfer from" to entry.counterpartName.orEmpty()
                         },
                     )
+                    entry.other?.let {
+                        val label = when (entry.type) {
+                            EntryType.EXPENSE, EntryType.INCOME -> "Original value"
+                            EntryType.TRANSFER_EXPENSE -> "Received"
+                            EntryType.TRANSFER_INCOME -> "Sent"
+                        }
+                        add(label to formatMoney(it))
+                    }
                     add("Date" to entry.date.display())
                 },
             )

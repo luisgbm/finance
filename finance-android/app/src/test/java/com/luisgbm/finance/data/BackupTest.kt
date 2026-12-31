@@ -8,14 +8,17 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.luisgbm.finance.data.local.BackupFileReader
+import com.luisgbm.finance.data.local.CurrencyEntity
 import com.luisgbm.finance.data.local.FinanceDatabase
 import com.luisgbm.finance.data.local.InvalidBackupException
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.BackupRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ReportOptionsRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.EntryDraft
@@ -25,6 +28,7 @@ import com.luisgbm.finance.domain.model.RepeatRule
 import com.luisgbm.finance.domain.report.ReportKind
 import com.luisgbm.finance.domain.report.ReportOptions
 import java.io.File
+import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -54,18 +58,24 @@ class BackupTest {
     @Before
     fun setUp() {
         file = File(folder.root, "backup.db")
-        database = Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java).build()
+        database = Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java)
+            .addCallback(FinanceDatabase.INITIAL_DATA).build()
         options = ReportOptionsRepository(
             PreferenceDataStoreFactory.create { File(folder.root, "options.preferences_pb") },
         )
         backups = BackupRepository(context, database, options)
-        accounts = AccountRepository(database.accountDao())
+        accounts = accountsIn(database)
         ledger = LedgerRepository(database, database.ledgerDao())
         schedules = ScheduleRepository(database, database.scheduledTransactionDao(), ledger)
     }
 
     @After
     fun tearDown() = database.close()
+
+    private fun currenciesIn(database: FinanceDatabase) =
+        CurrencyRepository(database.currencyDao(), FakeRates(), Clock.systemUTC())
+
+    private fun accountsIn(database: FinanceDatabase) = AccountRepository(database.accountDao(), currenciesIn(database))
 
     private suspend fun contents() = database.backupDao().readAll()
 
@@ -85,6 +95,17 @@ class BackupTest {
         ledger.create(expense.copy(pending = true))
         ledger.create(transfer.copy(pending = true))
         schedules.create(transfer, null)
+        val currencies = currenciesIn(database)
+        listOf("EUR", "BRL").forEach { currencies.add(it) }
+        currencies.setMain("BRL")
+        currencies.refreshRates()
+        val euros = accounts.create("Euros", currency = "EUR")
+        val foreign = expense.copy(movement = Movement.Transaction(wallet, food, Money(900, "BRL")), exchangeRate = 0.17468775)
+        val exchanged = transfer.copy(movement = Movement.Transfer(bank, euros, destinationValue = 400), exchangeRate = 0.8)
+        listOf(foreign, exchanged).forEach {
+            ledger.create(it)
+            schedules.create(it, null)
+        }
         val id = schedules.create(expense, RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 3))
         schedules.pay(id, expense)
     }
@@ -189,9 +210,11 @@ class BackupTest {
             createOldDatabase(oldVersion)
             val upgraded = FinanceDatabase.open(context, file.path)
             try {
-                val repository = AccountRepository(upgraded.accountDao())
+                val repository = accountsIn(upgraded)
                 assertEquals(oldBalances, repository.accounts.first().map { it.name to it.balance })
                 val contents = upgraded.backupDao().readAll()
+                assertEquals(listOf(CurrencyEntity("USD", true, null, null)), contents.currencies)
+                assertTrue(contents.accounts.all { it.currency == "USD" })
                 assertTrue(contents.transactions.none { it.pending } && contents.transfers.none { it.pending })
 
                 val group = repository.createGroup("Group")
@@ -210,6 +233,7 @@ class BackupTest {
             file.delete()
             createOldDatabase(oldVersion)
             import()
+            assertEquals(listOf("USD" to true), contents().currencies.map { it.code to it.isMain })
             assertEquals(oldBalances, accounts.accounts.first().map { it.name to it.balance })
         }
     }
@@ -242,6 +266,29 @@ class BackupTest {
             createTauriDatabase()
             sqlite { execSQL(damage) }
             assertRejected(BackupFileReader.DAMAGED)
+        }
+    }
+
+    @Test
+    fun `currencies in a file are checked`() {
+        runBlocking { seed() }
+        listOf(
+            "UPDATE accounts SET currency = 'nonsense'",
+            "UPDATE currencies SET is_main = 0",
+            "UPDATE transactions SET original_currency = 'nonsense'",
+        ).forEach { damage ->
+            file.delete()
+            runBlocking { backups.export(Uri.fromFile(file)) }
+            sqlite { execSQL(damage) }
+            assertRejected(BackupFileReader.DAMAGED)
+        }
+        // An account's currency that isn't listed is added.
+        file.delete()
+        runBlocking { backups.export(Uri.fromFile(file)) }
+        sqlite { execSQL("DELETE FROM currencies WHERE code = 'EUR'") }
+        runBlocking {
+            import()
+            assertEquals(setOf("USD", "BRL", "EUR"), contents().currencies.map { it.code }.toSet())
         }
     }
 

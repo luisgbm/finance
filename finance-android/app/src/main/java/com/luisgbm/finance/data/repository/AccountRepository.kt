@@ -2,6 +2,7 @@ package com.luisgbm.finance.data.repository
 
 import com.luisgbm.finance.data.local.AccountDao
 import com.luisgbm.finance.domain.AccountArrangement
+import com.luisgbm.finance.domain.DEFAULT_CURRENCY
 import com.luisgbm.finance.domain.model.Account
 import com.luisgbm.finance.domain.model.AccountGroup
 import javax.inject.Inject
@@ -11,18 +12,20 @@ import kotlinx.coroutines.flow.combine
 
 /** Accounts and the groups they are arranged in. */
 @Singleton
-class AccountRepository @Inject constructor(private val dao: AccountDao) {
+class AccountRepository @Inject constructor(private val dao: AccountDao, currencies: CurrencyRepository) {
     /** In the user's order. */
     val accounts: Flow<List<Account>> = dao.observeAll()
 
     val groups: Flow<List<AccountGroup>> = dao.observeGroups()
 
-    val arrangement: Flow<AccountArrangement> = combine(groups, accounts, AccountArrangement::of)
+    val arrangement: Flow<AccountArrangement> = combine(groups, accounts, currencies.rates, AccountArrangement::of)
 
-    suspend fun create(name: String, openingBalance: Long = 0): Long = dao.insert(name, openingBalance)
+    suspend fun create(name: String, openingBalance: Long = 0, currency: String = DEFAULT_CURRENCY): Long =
+        dao.insert(name, currency, openingBalance)
 
-    suspend fun update(id: Long, name: String, openingBalance: Long) {
-        check(dao.update(id, name, openingBalance) == 1) { "Account $id not found" }
+    /** Amounts already in the account are not converted if the currency changes. */
+    suspend fun update(id: Long, name: String, openingBalance: Long, currency: String) {
+        check(dao.update(id, name, currency, openingBalance) == 1) { "Account $id not found" }
     }
 
     /** Also deletes everything recorded or scheduled in the account. */

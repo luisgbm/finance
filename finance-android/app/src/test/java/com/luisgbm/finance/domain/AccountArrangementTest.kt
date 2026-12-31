@@ -22,8 +22,8 @@ class AccountArrangementTest {
     @Test
     fun `accounts are listed under their groups with totals`() {
         assertEquals("- a1 a2 | g1 a3 a4 | g2", start.text())
-        assertEquals(listOf(300L, 700L, 0L), start.sections.map { it.total })
-        assertEquals(1_000, start.netWorth)
+        assertEquals(listOf(300L, 700L, 0L), start.sections.map { it.total(start.rates)?.cents })
+        assertEquals(Money(1_000, "USD"), start.netWorth)
     }
 
     @Test

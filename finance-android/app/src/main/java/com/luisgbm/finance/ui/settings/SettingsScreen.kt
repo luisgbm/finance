@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.ImportExport
@@ -31,6 +32,7 @@ import com.luisgbm.finance.ui.components.ScreenList
 @Composable
 fun SettingsScreen(
     onCategories: () -> Unit,
+    onCurrencies: () -> Unit,
     onImported: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -46,6 +48,7 @@ fun SettingsScreen(
     FinanceScaffold(title = "Settings") { padding ->
         ScreenList(padding) {
             item { NavigationRow("Categories", onCategories, icon = Icons.Filled.ImportExport) }
+            item { NavigationRow("Currencies", onCurrencies, icon = Icons.Filled.CurrencyExchange) }
             item {
                 NavigationRow(
                     "Export data",

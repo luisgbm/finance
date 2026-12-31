@@ -32,4 +32,6 @@ const val NEW_ID = 0L
 
 @Serializable data object SettingsRoute
 @Serializable data object CategoriesRoute
+@Serializable data object CurrenciesRoute
+@Serializable data object AddCurrencyRoute
 @Serializable data class CategoryFormRoute(val type: CategoryType, val id: Long = NEW_ID)

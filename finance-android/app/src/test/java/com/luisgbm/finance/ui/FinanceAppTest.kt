@@ -11,6 +11,8 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -44,7 +46,11 @@ import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.data.FakeRates
+import com.luisgbm.finance.data.remote.ExchangeRates
+import com.luisgbm.finance.di.NetworkModule
 import com.luisgbm.finance.di.StorageModule
+import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.EntryDraft
@@ -65,6 +71,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -79,12 +86,20 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 @Module
-@TestInstallIn(components = [SingletonComponent::class], replaces = [StorageModule::class])
+@TestInstallIn(components = [SingletonComponent::class], replaces = [StorageModule::class, NetworkModule::class])
 object TestStorageModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): FinanceDatabase =
-        Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java).build()
+        Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java)
+            .addCallback(FinanceDatabase.INITIAL_DATA).build()
+
+    @Provides
+    @Singleton
+    fun fakeRates() = FakeRates()
+
+    @Provides
+    fun exchangeRates(fake: FakeRates): ExchangeRates = fake
 
     @Provides
     @Singleton
@@ -111,12 +126,14 @@ class FinanceAppTest {
     @Inject lateinit var categories: CategoryRepository
     @Inject lateinit var ledger: LedgerRepository
     @Inject lateinit var schedules: ScheduleRepository
+    @Inject lateinit var rates: FakeRates
 
     @Before
     fun setUp() = hilt.inject()
 
-    private fun waitFor(text: String) = try {
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String, substring: Boolean = false, icon: Boolean = false) = try {
+        val matcher = if (icon) hasContentDescription(text) else hasText(text, substring)
+        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     } catch (e: ComposeTimeoutException) {
         throw AssertionError("'$text' did not appear on:\n${compose.onAllNodes(isRoot()).printToString(maxDepth = 50)}", e)
     }
@@ -552,6 +569,151 @@ class FinanceAppTest {
         tapIcon("Back")
         tap("Savings")
         waitFor("$4,000.00")
+    }
+
+    private fun fieldText(label: String) =
+        compose.onNode(hasText(label) and hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun replace(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction()).performScrollTo().performTextReplacement(text)
+
+    private fun waitForField(label: String, text: String) = compose.waitUntil(10_000) {
+        compose.onAllNodes(hasText(label) and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() && fieldText(label) == text
+    }
+
+    @Test
+    fun `amounts can be in other currencies`() {
+        runBlocking { categories.create("Food", CategoryType.EXPENSE) }
+        tap("Settings")
+        tap("Currencies")
+        waitFor("USD (US Dollar)")
+        tapIcon("Add currency")
+        type("Search", "brazil")
+        screenshot("currency-add")
+        tap("BRL (Brazilian Real)")
+        waitFor("Main currency")
+        waitFor("BRL (Brazilian Real)")
+        screenshot("currencies")
+
+        tap("Home")
+        for ((name, currency) in listOf("Wise" to "USD (US Dollar)", "Nubank" to "BRL (Brazilian Real)")) {
+            tapIcon("Add")
+            tap("New account")
+            type("Account Name", name)
+            tapIcon("Save")
+            compose.onNodeWithText("Currency is required").assertIsDisplayed()
+            choose("Currency", currency)
+            type("Opening Balance", "100")
+            screenshot("account-currency")
+            tapIcon("Save")
+            waitFor(name)
+        }
+        waitFor("R$100.00")
+        waitFor("$120.00")
+
+        // An expense in the other currency, with a slow answer about the rate.
+        tap("Wise")
+        tapIcon("New transaction")
+        waitFor("Value")
+        type("Value", "10")
+        choose("Type", "Expense")
+        choose("Category", "Food")
+        assertGone("Exchange rate")
+        val gate = CompletableDeferred<Unit>()
+        rates.gate = gate
+        tapIcon("Currency: USD")
+        waitFor("To manage currencies, go to Settings.")
+        screenshot("currency-picker")
+        tap("BRL (Brazilian Real)")
+        waitFor("Getting today's exchange rate…")
+        gate.complete(Unit)
+        waitForField("Exchange rate", "0.2")
+        assertGone("Getting today's exchange rate…")
+        assertEquals("2.00", fieldText("Value (USD)"))
+        screenshot("exchange")
+        replace("Exchange rate", "0.3")
+        assertEquals("3.00", fieldText("Value (USD)"))
+        replace("Value (USD)", "2.50")
+        assertEquals("0.25", fieldText("Exchange rate"))
+        tapIcon("Get today's exchange rate")
+        waitForField("Value (USD)", "2.00")
+        replace("Value (USD)", "2.50")
+        tapIcon("Save")
+        waitFor("$97.50")
+        compose.onNodeWithText("Original value: R$10.00", substring = true).assertExists()
+        screenshot("ledger-currency")
+        tap("$2.50")
+        waitForField("Exchange rate", "0.25")
+        assertEquals("a saved rate is kept", "2.50", fieldText("Value (USD)"))
+        tapIcon("Back")
+
+        // A transfer while offline.
+        rates.offline = true
+        tapIcon("New transaction")
+        tap("Transfer")
+        type("Value", "20")
+        assertGone("Exchange rate")
+        choose("To", "Nubank")
+        waitFor("Today's exchange rate could not be found", substring = true)
+        screenshot("exchange-failed")
+        tap("OK")
+        tapIcon("Save")
+        waitFor("Enter a valid exchange rate")
+        type("Value (BRL)", "99")
+        assertEquals("4.95", fieldText("Exchange rate"))
+        screenshot("exchange-transfer")
+        tapIcon("Save")
+        waitFor("$77.50")
+        compose.onNodeWithText("Received: R$99.00", substring = true).assertExists()
+        tapIcon("Back")
+        tap("Nubank")
+        waitFor("R$199.00")
+        compose.onNodeWithText("Sent: $20.00", substring = true).assertExists()
+        tapIcon("Back")
+        waitFor("Net worth")
+        screenshot("accounts-currencies")
+
+        tap("Reports")
+        tap("Compare Expense Categories")
+        waitFor("All categories")
+        tapIcon("Show report")
+        waitFor("at the latest exchange rates", substring = true)
+
+        tap("Settings")
+        tapIcon("Options for BRL")
+        tap("Remove")
+        waitFor("BRL can't be removed because an account uses it.")
+        tap("OK")
+        tapIcon("Options for BRL")
+        tap("Make main currency")
+        waitFor("Options for USD", icon = true)
+        tap("Home")
+        waitFor("R$586.50")
+    }
+
+    @Test
+    fun `paying a schedule uses today's rate`() {
+        runBlocking {
+            val wallet = accounts.create("Wallet")
+            val fun_ = categories.create("Streaming", CategoryType.EXPENSE)
+            schedules.create(
+                EntryDraft(300, "", dt("2024-06-01T10:00:00"), Movement.Transaction(wallet, fun_, Money(1_000, "BRL")), exchangeRate = 0.3),
+                null,
+            )
+        }
+        tap("Schedule")
+        waitFor("Original value: R$10.00", substring = true)
+        tap("$3.00")
+        waitForField("Value (USD)", "2.00")
+        rates.offline = true
+        tapIcon("Get today's exchange rate")
+        waitFor("Today's exchange rate could not be found", substring = true)
+        tap("OK")
+        assertEquals("the last rate is kept", "0.2", fieldText("Exchange rate"))
+        tapIcon("Save")
+        waitFor("Nothing scheduled. Tap + to plan a transaction or transfer.")
+        tap("Home")
+        waitFor("-$2.00")
     }
 
     /** Answers the system file picker that is currently open. */

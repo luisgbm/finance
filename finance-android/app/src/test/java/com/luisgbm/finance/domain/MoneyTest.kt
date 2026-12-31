@@ -7,17 +7,26 @@ import org.junit.Test
 class MoneyTest {
     @Test
     fun `formats cents as currency`() {
-        assertEquals("$1,234.56", formatMoney(123_456))
-        assertEquals("-$0.05", formatMoney(-5))
-        assertEquals("$0.00", formatMoney(0))
+        assertEquals("$1,234.56", formatMoney(123_456, "USD"))
+        assertEquals("-$0.05", formatMoney(-5, "USD"))
+        assertEquals("$0.00", formatMoney(0, "USD"))
+    }
+
+    @Test
+    fun `formats each currency with its symbol`() {
+        assertEquals("R$1,234.56", formatMoney(123_456, "BRL"))
+        assertEquals("-€0.05", formatMoney(-5, "EUR"))
+        assertEquals("no symbol", "ARS\u00A010.00", formatMoney(1_000, "ARS"))
+        assertEquals("no cents", "¥1,500", formatMoney(150_000, "JPY"))
+        assertEquals("-R$1.5K", formatMoneyCompact(-150_000, "BRL"))
     }
 
     @Test
     fun `formats compactly for chart axes`() {
-        assertEquals("$0", formatMoneyCompact(0))
-        assertEquals("$250", formatMoneyCompact(25_000))
-        assertEquals("$1.5K", formatMoneyCompact(150_000))
-        assertEquals("$2M", formatMoneyCompact(200_000_000))
+        assertEquals("$0", formatMoneyCompact(0, "USD"))
+        assertEquals("$250", formatMoneyCompact(25_000, "USD"))
+        assertEquals("$1.5K", formatMoneyCompact(150_000, "USD"))
+        assertEquals("$2M", formatMoneyCompact(200_000_000, "USD"))
     }
 
     @Test

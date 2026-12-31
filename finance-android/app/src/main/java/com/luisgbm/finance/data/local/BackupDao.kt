@@ -7,6 +7,7 @@ import androidx.room.Transaction
 
 /** Everything the user has recorded. */
 data class DatabaseContents(
+    val currencies: List<CurrencyEntity>,
     val groups: List<AccountGroupEntity>,
     val accounts: List<AccountEntity>,
     val categories: List<CategoryEntity>,
@@ -21,7 +22,7 @@ data class DatabaseContents(
 abstract class BackupDao {
     @Transaction
     open suspend fun readAll() = DatabaseContents(
-        groups(), accounts(), categories(), transactions(), transfers(), schedules(), lastLedgerId(),
+        currencies(), groups(), accounts(), categories(), transactions(), transfers(), schedules(), lastLedgerId(),
     )
 
     /** Swaps the whole database for [contents], or changes nothing if any of it is rejected. */
@@ -32,6 +33,8 @@ abstract class BackupDao {
         deleteGroups()
         deleteCategories()
         deleteLedgerIds()
+        deleteCurrencies()
+        insertCurrencies(contents.currencies)
         insertGroups(contents.groups)
         insertAccounts(contents.accounts)
         insertCategories(contents.categories)
@@ -41,6 +44,15 @@ abstract class BackupDao {
         // New ids continue after the highest one present.
         if (contents.lastLedgerId > 0) insertLedgerId(LedgerSequenceEntity(contents.lastLedgerId))
     }
+
+    @Query("SELECT * FROM currencies")
+    protected abstract suspend fun currencies(): List<CurrencyEntity>
+
+    @Query("DELETE FROM currencies")
+    protected abstract suspend fun deleteCurrencies()
+
+    @Insert
+    protected abstract suspend fun insertCurrencies(currencies: List<CurrencyEntity>)
 
     @Query("SELECT * FROM account_groups")
     protected abstract suspend fun groups(): List<AccountGroupEntity>

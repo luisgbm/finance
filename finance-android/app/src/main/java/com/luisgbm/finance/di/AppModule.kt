@@ -6,6 +6,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.luisgbm.finance.data.local.FinanceDatabase
+import com.luisgbm.finance.data.remote.ExchangeRates
+import com.luisgbm.finance.data.remote.FrankfurterRates
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -41,11 +44,22 @@ private object DeviceClock : Clock() {
     override fun instant(): Instant = Instant.now()
 }
 
+/** The only thing that needs the internet; tests replace it. */
+@Module
+@InstallIn(SingletonComponent::class)
+interface NetworkModule {
+    @Binds
+    fun exchangeRates(service: FrankfurterRates): ExchangeRates
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DaoModule {
     @Provides
     fun accountDao(database: FinanceDatabase) = database.accountDao()
+
+    @Provides
+    fun currencyDao(database: FinanceDatabase) = database.currencyDao()
 
     @Provides
     fun categoryDao(database: FinanceDatabase) = database.categoryDao()

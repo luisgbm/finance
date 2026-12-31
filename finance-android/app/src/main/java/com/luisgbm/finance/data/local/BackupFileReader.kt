@@ -3,7 +3,9 @@ package com.luisgbm.finance.data.local
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import com.luisgbm.finance.domain.DEFAULT_CURRENCY
 import com.luisgbm.finance.domain.ScheduleCalculator
+import com.luisgbm.finance.domain.isKnownCurrency
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.RepeatFrequency
@@ -51,6 +53,9 @@ class BackupFileReader(private val file: File) {
                 accountId = long("account"),
                 categoryId = long("category"),
                 pending = pending(),
+                originalValue = added("original_value") { getLong(it) },
+                originalCurrency = currency("original_currency"),
+                exchangeRate = added("exchange_rate") { getDouble(it) },
             )
         }
         val transfers = rows("transfers") {
@@ -62,24 +67,29 @@ class BackupFileReader(private val file: File) {
                 description = textOrNull("description").orEmpty(),
                 date = date("date"),
                 pending = pending(),
+                destinationValue = added("destination_value") { getLong(it) },
+                exchangeRate = added("exchange_rate") { getDouble(it) },
             )
         }
         val sequence = rows("seq_tx_tr") { long("id") }
+        val accounts = rows("accounts") {
+            AccountEntity(
+                id = long("id"),
+                name = text("name"),
+                groupId = added("group_id") { getLong(it) },
+                position = added("position") { getInt(it) } ?: 0,
+                openingBalance = added("opening_balance") { getLong(it) } ?: 0,
+                currency = currency("currency") ?: DEFAULT_CURRENCY,
+            )
+        }
         return DatabaseContents(
-            groups = if (hasGroups()) {
+            currencies = currencies(accounts),
+            groups = if (hasTable("account_groups")) {
                 rows("account_groups") { AccountGroupEntity(long("id"), text("name"), int("position")) }
             } else {
                 emptyList()
             },
-            accounts = rows("accounts") {
-                AccountEntity(
-                    id = long("id"),
-                    name = text("name"),
-                    groupId = added("group_id") { getLong(it) },
-                    position = added("position") { getInt(it) } ?: 0,
-                    openingBalance = added("opening_balance") { getLong(it) } ?: 0,
-                )
-            },
+            accounts = accounts,
             categories = rows("categories") {
                 CategoryEntity(long("id"), categoryType(text("categorytype")), text("name"))
             },
@@ -88,6 +98,25 @@ class BackupFileReader(private val file: File) {
             schedules = rows("scheduled_transactions") { schedule() },
             lastLedgerId = (sequence + transactions.map { it.id } + transfers.map { it.id }).maxOrNull() ?: 0,
         )
+    }
+
+    /** The file's, or for one from before there were any, what it needs. */
+    private fun SQLiteDatabase.currencies(accounts: List<AccountEntity>): List<CurrencyEntity> {
+        val saved = if (hasTable("currencies")) {
+            rows("currencies") {
+                CurrencyEntity(
+                    code = requireNotNull(currency("code")),
+                    isMain = long("is_main") != 0L,
+                    perUsd = added("per_usd") { getDouble(it) },
+                    ratesAt = textOrNull("rates_at")?.let { date("rates_at") },
+                )
+            }
+        } else {
+            listOf(CurrencyEntity(DEFAULT_CURRENCY, isMain = true, perUsd = null, ratesAt = null))
+        }
+        require(saved.count { it.isMain } == 1) { "Not exactly one main currency" }
+        val missing = accounts.map { it.currency }.distinct() - saved.map { it.code }.toSet()
+        return saved + missing.map { CurrencyEntity(it, isMain = false, perUsd = null, ratesAt = null) }
     }
 
     private fun Cursor.schedule(): ScheduledTransactionEntity {
@@ -123,6 +152,10 @@ class BackupFileReader(private val file: File) {
                     ScheduleCalculator.occurrence(created, frequency, interval, count ?: 0)
                 else -> created
             },
+            originalValue = added("original_value") { getLong(it) },
+            originalCurrency = currency("original_currency"),
+            destinationValue = added("destination_value") { getLong(it) },
+            exchangeRate = added("exchange_rate") { getDouble(it) },
         )
     }
 
@@ -132,9 +165,12 @@ class BackupFileReader(private val file: File) {
     private fun <T> Cursor.added(column: String, read: Cursor.(Int) -> T): T? =
         getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }?.let { read(it) }
 
-    /** Like the columns read by [added], groups are missing from other files. */
-    private fun SQLiteDatabase.hasGroups(): Boolean =
-        rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_groups'", null)
+    private fun Cursor.currency(column: String): String? =
+        added(column) { getString(it) }?.also { require(isKnownCurrency(it)) { "Currency $it" } }
+
+    /** Like the columns read by [added], some tables are missing from other files. */
+    private fun SQLiteDatabase.hasTable(name: String): Boolean =
+        rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(name))
             .use { it.count > 0 }
 
     private fun categoryType(text: String): CategoryType = requireNotNull(converters.textToCategoryType(text))

@@ -1,5 +1,6 @@
 package com.luisgbm.finance.ui.navigation
 
+import android.util.Log
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,8 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -39,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.domain.TimeTicker
 import com.luisgbm.finance.domain.model.MovementKind
@@ -47,6 +53,8 @@ import com.luisgbm.finance.ui.accounts.AccountsScreen
 import com.luisgbm.finance.ui.accounts.GroupFormScreen
 import com.luisgbm.finance.ui.categories.CategoriesScreen
 import com.luisgbm.finance.ui.categories.CategoryFormScreen
+import com.luisgbm.finance.ui.currencies.AddCurrencyScreen
+import com.luisgbm.finance.ui.currencies.CurrenciesScreen
 import com.luisgbm.finance.ui.reports.ReportOptionsScreen
 import com.luisgbm.finance.ui.reports.ReportResultScreen
 import com.luisgbm.finance.ui.reports.ReportSelectionScreen
@@ -58,6 +66,7 @@ import com.luisgbm.finance.ui.settings.SettingsScreen
 import com.luisgbm.finance.ui.transactions.LedgerScreen
 import com.luisgbm.finance.ui.transactions.TransactionFormScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,11 +74,27 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
-class FinanceAppViewModel @Inject constructor(schedules: ScheduleRepository, ticker: TimeTicker) : ViewModel() {
+class FinanceAppViewModel @Inject constructor(
+    schedules: ScheduleRepository,
+    private val currencies: CurrencyRepository,
+    private val ticker: TimeTicker,
+) : ViewModel() {
     /** How many scheduled transactions are waiting to be paid. */
     val dueCount: StateFlow<Int> =
         combine(schedules.schedules, ticker.now) { all, now -> all.count { it.nextDate <= now } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /**
+     * Runs until cancelled. Checks every minute, and whenever a currency is added, so that it retries after
+     * having been offline; the rates are only fetched once a day.
+     */
+    suspend fun keepRatesFresh() = combine(currencies.currencies, ticker.now) { _, _ -> }.collect {
+        try {
+            currencies.refreshRates()
+        } catch (e: IOException) {
+            Log.w("Finance", "Could not refresh exchange rates", e)
+        }
+    }
 }
 
 private enum class TopLevel(val label: String, val icon: ImageVector, val graph: Any, val start: Any) {
@@ -82,6 +107,8 @@ private enum class TopLevel(val label: String, val icon: ImageVector, val graph:
 @Composable
 fun FinanceApp(viewModel: FinanceAppViewModel = hiltViewModel()) {
     val dueCount by viewModel.dueCount.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepRatesFresh() } }
     // Importing replaces all data, so navigation starts over: screens still open in any tab could
     // otherwise show or save an entry whose id now belongs to a different one.
     var imports by rememberSaveable { mutableIntStateOf(0) }
@@ -198,8 +225,16 @@ private fun NavGraphBuilder.settingsGraph(
     onImported: () -> Unit,
 ) = navigation<SettingsGraph>(SettingsRoute) {
     composable<SettingsRoute> {
-        SettingsScreen(onCategories = { nav.navigate(CategoriesRoute) }, onImported = onImported)
+        SettingsScreen(
+            onCategories = { nav.navigate(CategoriesRoute) },
+            onCurrencies = { nav.navigate(CurrenciesRoute) },
+            onImported = onImported,
+        )
     }
+    composable<CurrenciesRoute> {
+        CurrenciesScreen(onBack = { nav.back(it) }, onAdd = { nav.navigate(AddCurrencyRoute) })
+    }
+    composable<AddCurrencyRoute> { AddCurrencyScreen(onBack = { nav.back(it) }) }
     composable<CategoriesRoute> {
         CategoriesScreen(
             onBack = { nav.back(it) },

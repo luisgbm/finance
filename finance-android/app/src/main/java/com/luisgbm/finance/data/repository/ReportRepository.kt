@@ -1,5 +1,6 @@
 package com.luisgbm.finance.data.repository
 
+import com.luisgbm.finance.domain.CurrencyRates
 import com.luisgbm.finance.domain.model.LedgerEntry
 import com.luisgbm.finance.domain.model.ScheduledTransaction
 import com.luisgbm.finance.domain.report.CashflowBucket
@@ -22,6 +23,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
+/** A report needs an exchange rate that has never been looked up. */
+class MissingRatesException : Exception()
+
+/** [isConverted] if amounts in other currencies were converted to [currency], at the latest rates. */
+data class Report(val result: ReportResult, val currency: String, val isConverted: Boolean)
+
 sealed interface ReportResult {
     data class Cashflow(val buckets: List<CashflowBucket>) : ReportResult
     data class Categories(val totals: List<CategoryTotal>, val chartType: ChartType) : ReportResult
@@ -34,24 +41,45 @@ class ReportRepository @Inject constructor(
     private val accounts: AccountRepository,
     private val ledger: LedgerRepository,
     private val schedules: ScheduleRepository,
+    private val currencies: CurrencyRepository,
     private val clock: Clock,
 ) {
-    suspend fun build(kind: ReportKind, options: ReportOptions): ReportResult = withContext(Dispatchers.Default) {
+    suspend fun build(kind: ReportKind, options: ReportOptions): Report = withContext(Dispatchers.Default) {
+        // Those of the selected accounts, or of all if the report is about categories.
+        val involved = accounts.accounts.first().filter { kind.categoryType != null || options.includes(it.id) }
+            .map { it.currency }.distinct()
+        val rates = currencies.rates.first()
+        val converter = Converter(rates, rates.common(involved))
+        Report(converter.build(kind, options), converter.target, isConverted = involved.any { it != converter.target })
+    }
+
+    /** Brings everything a report adds up to one currency. */
+    private class Converter(private val rates: CurrencyRates, val target: String) {
+        fun convert(cents: Long, currency: String): Long =
+            rates.convert(cents, currency, target) ?: throw MissingRatesException()
+
+        fun convert(schedule: ScheduledTransaction): ScheduledTransaction = schedule.copy(
+            value = convert(schedule.value, schedule.currency),
+            destinationValue = schedule.destinationCurrency?.let { convert(schedule.receivedValue, it) },
+        )
+    }
+
+    private suspend fun Converter.build(kind: ReportKind, options: ReportOptions): ReportResult {
         val now = LocalDateTime.now(clock)
         val range = options.period.toRange(options.forecast, now.toLocalDate())
 
         if (kind == ReportKind.STATISTICS) {
-            return@withContext ReportResult.Stats(statistics(options, range, now))
+            return ReportResult.Stats(statistics(options, range, now))
         }
 
         val items = if (options.forecast) {
-            val selected = schedules.schedules.first().filter { options.includes(kind, it) }
+            val selected = schedules.schedules.first().filter { options.includes(kind, it) }.map(::convert)
             ReportCalculator.project(selected, range.start ?: now, range.end)
         } else {
             entries { options.includes(kind, it) }
         }
         val entryType = kind.categoryType?.toEntryType()
-        when {
+        return when {
             entryType == null ->
                 ReportResult.Cashflow(ReportCalculator.cashflow(items, options.breakdown, range))
             kind.hasChartType ->
@@ -61,11 +89,18 @@ class ReportRepository @Inject constructor(
         }
     }
 
-    private suspend fun statistics(options: ReportOptions, range: DateRange, now: LocalDateTime): Statistics {
+    private suspend fun Converter.statistics(options: ReportOptions, range: DateRange, now: LocalDateTime): Statistics {
         val ids = options.selectedIds
-        val netWorth = accounts.accounts.first().filter { ids == null || it.id in ids }.sumOf { it.balance }
+        val netWorth = accounts.accounts.first().filter { ids == null || it.id in ids }
+            .sumOf { convert(it.balance, it.currency) }
         return if (options.forecast) {
-            ReportCalculator.forecastStatistics(schedules.schedules.first(), range, ids, netWorth, now)
+            ReportCalculator.forecastStatistics(
+                // Others don't count, so their rates need not be known.
+                schedules.schedules.first().filter { schedule ->
+                    ids == null || listOf(schedule.accountId, schedule.originAccountId, schedule.destinationAccountId).any { it != null && it in ids }
+                }.map(::convert),
+                range, ids, netWorth, now,
+            )
         } else {
             val history = entries { ids == null || it.accountId in ids }
             ReportCalculator.historicalStatistics(history, range, netWorth)
@@ -73,8 +108,9 @@ class ReportRepository @Inject constructor(
     }
 
     /** Leaves out pending entries, as balances do. */
-    private suspend fun entries(filter: (LedgerEntry) -> Boolean): List<ReportItem> =
-        ledger.allEntries().first().filter { !it.pending && filter(it) }.map { it.toReportItem() }
+    private suspend fun Converter.entries(filter: (LedgerEntry) -> Boolean): List<ReportItem> =
+        ledger.allEntries().first().filter { !it.pending && filter(it) }
+            .map { it.copy(value = convert(it.value, it.currency)).toReportItem() }
 
     private fun ReportOptions.includes(kind: ReportKind, entry: LedgerEntry) =
         includes(if (kind.categoryType != null) entry.categoryId else entry.accountId)

@@ -5,7 +5,8 @@ import com.luisgbm.finance.domain.model.AccountGroup
 
 /** A card on the home screen: a group, or the accounts outside any group if [group] is null. */
 data class AccountSection(val group: AccountGroup?, val accounts: List<Account>) {
-    val total: Long get() = accounts.sumOf { it.balance }
+    /** In the accounts' own currency if they share one. Null if a rate it needs is not known. */
+    fun total(rates: CurrencyRates): Money? = rates.total(accounts.map { Money(it.balance, it.currency) })
 }
 
 /** One line of the home screen's edit mode. */
@@ -22,8 +23,11 @@ sealed interface ArrangementRow {
 }
 
 /** How the user has ordered and grouped their accounts. The first section is always the ungrouped one. */
-data class AccountArrangement(val sections: List<AccountSection>) {
-    val netWorth: Long get() = sections.sumOf { it.total }
+data class AccountArrangement(val sections: List<AccountSection>, val rates: CurrencyRates = CurrencyRates()) {
+    /** In the main currency. Null if a rate it needs is not known. */
+    val netWorth: Money? get() =
+        rates.total(sections.flatMap { it.accounts }.map { Money(it.balance, it.currency) }, target = rates.main)
+
     val isEmpty: Boolean get() = sections.all { it.group == null && it.accounts.isEmpty() }
 
     /** Every header followed by its accounts, or only the headers. */
@@ -42,7 +46,7 @@ data class AccountArrangement(val sections: List<AccountSection>) {
         if (rows.first() == moved) return this
         val reordered = (rows - moved).toMutableList().apply { add(index.coerceIn(1, size), moved) }
         if (moved is ArrangementRow.Header) {
-            return AccountArrangement(reordered.map { (it as ArrangementRow.Header).section })
+            return copy(sections = reordered.map { (it as ArrangementRow.Header).section })
         }
         val result = mutableListOf<AccountSection>()
         reordered.forEach { row ->
@@ -52,16 +56,21 @@ data class AccountArrangement(val sections: List<AccountSection>) {
                     result.last().let { it.copy(accounts = it.accounts + row.account) }
             }
         }
-        return AccountArrangement(result)
+        return copy(sections = result)
     }
 
     companion object {
         /** Both lists are in the user's order. */
-        fun of(groups: List<AccountGroup>, accounts: List<Account>): AccountArrangement {
+        fun of(
+            groups: List<AccountGroup>,
+            accounts: List<Account>,
+            rates: CurrencyRates = CurrencyRates(),
+        ): AccountArrangement {
             val ids = groups.map { it.id }.toSet()
             val byGroup = accounts.groupBy { account -> account.groupId?.takeIf { it in ids } }
             return AccountArrangement(
                 (listOf(null) + groups).map { AccountSection(it, byGroup[it?.id].orEmpty()) },
+                rates,
             )
         }
     }

@@ -6,10 +6,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.luisgbm.finance.data.local.FinanceDatabase
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
+import com.luisgbm.finance.data.repository.MissingRatesException
 import com.luisgbm.finance.data.repository.ReportRepository
 import com.luisgbm.finance.data.repository.ReportResult
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.domain.AccountLedger
+import com.luisgbm.finance.domain.CurrencyPair
+import com.luisgbm.finance.domain.LedgerView
+import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.Category
 import com.luisgbm.finance.domain.model.CategoryType
@@ -20,7 +26,9 @@ import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.RepeatRule
 import com.luisgbm.finance.domain.report.ReportKind
 import com.luisgbm.finance.domain.report.ReportOptions
+import java.io.IOException
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +47,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RepositoryTest {
     private lateinit var database: FinanceDatabase
+    private lateinit var rates: FakeRates
+    private lateinit var currencies: CurrencyRepository
+    private var clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
     private lateinit var accounts: AccountRepository
     private lateinit var categories: CategoryRepository
     private lateinit var ledger: LedgerRepository
@@ -48,8 +59,10 @@ class RepositoryTest {
     fun setUp() {
         database = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), FinanceDatabase::class.java,
-        ).build()
-        accounts = AccountRepository(database.accountDao())
+        ).addCallback(FinanceDatabase.INITIAL_DATA).build()
+        rates = FakeRates()
+        currencies = CurrencyRepository(database.currencyDao(), rates, clock)
+        accounts = AccountRepository(database.accountDao(), currencies)
         categories = CategoryRepository(database.categoryDao())
         ledger = LedgerRepository(database, database.ledgerDao())
         schedules = ScheduleRepository(database, database.scheduledTransactionDao(), ledger)
@@ -117,15 +130,135 @@ class RepositoryTest {
         assertEquals(500, balance(b))
     }
 
+    private fun reports() = ReportRepository(accounts, ledger, schedules, currencies, clock)
+
+    private suspend fun statistics(options: ReportOptions) =
+        reports().build(ReportKind.STATISTICS, options).result as ReportResult.Stats
+
+    @Test
+    fun `entries can be in another currency than their account`() = runBlocking {
+        val wise = accounts.create("Wise", openingBalance = 10_000)
+        val brazil = accounts.create("Brazil", currency = "BRL")
+        val food = categories.create("Food", CategoryType.EXPENSE)
+        val lunch = EntryDraft(
+            175, "", dt("2024-01-01T10:00:00"), Movement.Transaction(wise, food, Money(1_000, "BRL")), exchangeRate = 0.175,
+        )
+        val id = ledger.create(lunch)
+        ledger.create(
+            EntryDraft(2_000, "", dt("2024-01-02T10:00:00"), Movement.Transfer(wise, brazil, 9_900), exchangeRate = 4.95),
+        )
+        assertEquals(10_000L - 175 - 2_000, balance(wise))
+        assertEquals(9_900, balance(brazil))
+
+        val (sent, paid) = ledger.entries(wise).first()
+        assertEquals(Money(1_000, "BRL"), paid.other)
+        assertEquals(Money(9_900, "BRL"), sent.other)
+        val received = ledger.entries(brazil).first().single()
+        assertEquals(listOf(9_900L, "BRL", Money(2_000, "USD")), listOf(received.value, received.currency, received.other))
+        assertEquals(0.175, ledger.getTransaction(id)?.exchangeRate)
+
+        ledger.update(id, lunch.copy(movement = Movement.Transaction(wise, food), exchangeRate = null))
+        assertEquals(null, ledger.entries(wise).first().last().other)
+    }
+
+    @Test
+    fun `an exchanged transfer can be scheduled, forecast and paid`() = runBlocking {
+        val wise = accounts.create("Wise", openingBalance = 10_000)
+        val brazil = accounts.create("Brazil", currency = "BRL")
+        val move = EntryDraft(1_000, "", dt("2024-01-20T10:00:00"), Movement.Transfer(wise, brazil, 5_100), exchangeRate = 5.1)
+        val id = schedules.create(move, null)
+        val account = accounts.accounts.first().single { it.id == brazil }
+        val ledgerView = AccountLedger.of(
+            account, emptyList(), schedules.schedules.first(), LedgerView.FORECAST, dt("2024-01-15T12:00:00"),
+        )
+        assertEquals(5_100, ledgerView.total)
+        assertEquals(Money(1_000, "USD"), ledgerView.forecast.single().other)
+        schedules.pay(id, move)
+        assertEquals(5_100, balance(brazil))
+        assertEquals(9_000, balance(wise))
+    }
+
+    @Test
+    fun `rates are fetched once a day and kept while offline`() = runBlocking {
+        val usd = accounts.create("Dollars", openingBalance = 1_000)
+        currencies.refreshRates()
+        assertEquals("one currency needs no rates", emptyList<String>(), rates.requests)
+
+        currencies.add("BRL")
+        accounts.create("Reais", openingBalance = 1_000, currency = "BRL")
+        assertEquals("not known yet", null, accounts.arrangement.first().netWorth)
+        currencies.refreshRates()
+        currencies.refreshRates()
+        assertEquals(listOf("USD>BRL"), rates.requests)
+        assertEquals(Money(1_200, "USD"), accounts.arrangement.first().netWorth)
+
+        currencies.setMain("BRL")
+        assertEquals(Money(6_000, "BRL"), accounts.arrangement.first().netWorth)
+
+        rates.offline = true
+        val tomorrow = CurrencyRepository(database.currencyDao(), rates, Clock.offset(clock, Duration.ofDays(1)))
+        assertTrue(runCatching { tomorrow.refreshRates() }.exceptionOrNull() is IOException)
+        assertEquals(Money(6_000, "BRL"), accounts.arrangement.first().netWorth)
+
+        // A currency the service doesn't have must not be asked for over and over.
+        rates.offline = false
+        currencies.add("XOF")
+        currencies.refreshRates()
+        val count = rates.requests.size
+        currencies.refreshRates()
+        assertEquals(count, rates.requests.size)
+
+        assertEquals("the main one stays", false, currencies.remove("BRL"))
+        assertEquals("an account uses it", false, currencies.remove("USD"))
+        accounts.delete(usd)
+        assertEquals(true, currencies.remove("USD"))
+    }
+
+    @Test
+    fun `small rates are worked out from the opposite one, which is more exact`() = runBlocking {
+        rates.perUsd = mapOf("USD" to 1.0, "BRL" to 5.683)
+        assertEquals(1 / 5.683, currencies.todaysRate(CurrencyPair("BRL", "USD")), 0.0)
+        assertEquals(5.683, currencies.todaysRate(CurrencyPair("USD", "BRL")), 0.0)
+    }
+
+    @Test
+    fun `reports convert to one currency`() = runBlocking {
+        currencies.add("BRL")
+        val dollars = accounts.create("Dollars", openingBalance = 1_000)
+        val reais = accounts.create("Reais", currency = "BRL")
+        val food = categories.create("Food", CategoryType.EXPENSE)
+        ledger.create(transaction(100, "2024-01-01T10:00:00", dollars, food))
+        ledger.create(transaction(500, "2024-01-02T10:00:00", reais, food))
+        ledger.create(EntryDraft(200, "", dt("2024-01-03T10:00:00"), Movement.Transfer(dollars, reais, 1_000), exchangeRate = 5.0))
+        schedules.create(EntryDraft(200, "", dt("2024-01-20T10:00:00"), Movement.Transfer(dollars, reais, 1_000), exchangeRate = 5.0), null)
+        schedules.create(transaction(500, "2024-01-21T10:00:00", reais, food), null)
+
+        assertTrue(runCatching { statistics(ReportOptions()) }.exceptionOrNull() is MissingRatesException)
+        val onlyReais = reports().build(ReportKind.STATISTICS, ReportOptions(selectedIds = setOf(reais)))
+        assertEquals("BRL" to false, onlyReais.currency to onlyReais.isConverted)
+
+        currencies.refreshRates()
+        val report = reports().build(ReportKind.STATISTICS, ReportOptions())
+        assertEquals("USD" to true, report.currency to report.isConverted)
+        val stats = (report.result as ReportResult.Stats).statistics
+        assertEquals(200, stats.expenses.total)
+        assertEquals(800, stats.currentNetWorth)
+        assertEquals(1_000, stats.highestNetWorth)
+        assertEquals("a transfer is no loss", 800, stats.lowestNetWorth)
+
+        val forecast = statistics(ReportOptions(forecast = true)).statistics
+        assertEquals(100, forecast.expenses.total)
+        assertEquals(700, forecast.lowestNetWorth)
+        assertEquals(800, forecast.highestNetWorth)
+    }
+
     @Test
     fun `reports leave pending entries out`() = runBlocking {
         val a = accounts.create("A")
         val food = categories.create("Food", CategoryType.EXPENSE)
         ledger.create(transaction(100, "2024-01-01T10:00:00", a, food))
         ledger.create(transaction(900, "2024-01-02T10:00:00", a, food).copy(pending = true))
-        val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
-        val reports = ReportRepository(accounts, ledger, schedules, clock)
-        val result = reports.build(ReportKind.STATISTICS, ReportOptions()) as ReportResult.Stats
+        val result = statistics(ReportOptions())
         assertEquals(100, result.statistics.expenses.total)
         assertEquals(0, result.statistics.highestNetWorth)
         assertEquals(-100, result.statistics.lowestNetWorth)
@@ -139,9 +272,9 @@ class RepositoryTest {
         assertEquals(-3_000, balance(card))
         assertEquals(8_000, balance(bank))
 
-        accounts.update(card, "Card", openingBalance = 0)
+        accounts.update(card, "Card", openingBalance = 0, currency = "USD")
         assertEquals(2_000, balance(card))
-        assertEquals(10_000, accounts.arrangement.first().netWorth)
+        assertEquals(Money(10_000, "USD"), accounts.arrangement.first().netWorth)
     }
 
     @Test
@@ -158,7 +291,7 @@ class RepositoryTest {
         accounts.arrange(accounts.arrangement.first().move("group $group", 2).move("account $b", 4))
         assertEquals(listOf(null to listOf("A"), "Empty" to emptyList(), "Investments" to listOf("B")), layout())
 
-        accounts.update(b, "Bonds", openingBalance = 0)
+        accounts.update(b, "Bonds", openingBalance = 0, currency = "USD")
         accounts.renameGroup(group, "Savings")
         accounts.create("New")
         assertEquals(

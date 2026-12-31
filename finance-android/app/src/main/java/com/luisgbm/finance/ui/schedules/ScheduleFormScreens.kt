@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.toRoute
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.ui.entry.EntryForm
@@ -26,8 +27,9 @@ class ScheduleFormViewModel @Inject constructor(
     private val schedules: ScheduleRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
+    currencies: CurrencyRepository,
     clock: Clock,
-) : EntryFormViewModel(accounts, categories) {
+) : EntryFormViewModel(accounts, categories, currencies) {
     private val id = savedStateHandle.toRoute<ScheduleFormRoute>().id
     val isNew = id == NEW_ID
 
@@ -76,11 +78,13 @@ class PayScheduleViewModel @Inject constructor(
     private val schedules: ScheduleRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
-) : EntryFormViewModel(accounts, categories) {
+    currencies: CurrencyRepository,
+) : EntryFormViewModel(accounts, categories, currencies) {
     private val id = savedStateHandle.toRoute<PayScheduleRoute>().id
 
     init {
-        load { schedules.schedules.first().find { it.id == id }?.let(EntryForm::payment) }
+        // The rate may have changed since it was scheduled.
+        load(useTodaysRate = true) { schedules.schedules.first().find { it.id == id }?.let(EntryForm::payment) }
     }
 
     override suspend fun persist(form: EntryForm) = schedules.pay(id, form.toDraft())

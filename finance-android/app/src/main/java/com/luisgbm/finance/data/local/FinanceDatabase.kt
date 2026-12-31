@@ -6,11 +6,14 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.luisgbm.finance.domain.DEFAULT_CURRENCY
 
 @Database(
     entities = [
+        CurrencyEntity::class,
         AccountGroupEntity::class,
         AccountEntity::class,
         CategoryEntity::class,
@@ -20,19 +23,29 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ScheduledTransactionEntity::class,
     ],
     version = FinanceDatabase.VERSION,
-    // 2 added `pending` to transactions and transfers, 4 added `opening_balance` to accounts.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 3, to = 4)],
+    // 2 added `pending` to transactions and transfers, 4 added `opening_balance` to accounts, 5 added currencies.
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5, spec = FinanceDatabase.AddMainCurrency::class),
+    ],
 )
 @TypeConverters(Converters::class)
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
+    abstract fun currencyDao(): CurrencyDao
     abstract fun categoryDao(): CategoryDao
     abstract fun ledgerDao(): LedgerDao
     abstract fun scheduledTransactionDao(): ScheduledTransactionDao
     abstract fun backupDao(): BackupDao
 
+    /** Amounts were always shown in dollars, so that is what existing accounts are in. */
+    class AddMainCurrency : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) = insertMainCurrency(db)
+    }
+
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
 
         /**
          * Adds account groups and an order for accounts. Written by hand because Room's own version
@@ -53,8 +66,17 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        private fun insertMainCurrency(db: SupportSQLiteDatabase) =
+            db.execSQL("INSERT INTO currencies (code, is_main) VALUES ('$DEFAULT_CURRENCY', 1)")
+
+        /** Gives a new database what it can't be without: a main currency. */
+        val INITIAL_DATA = object : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) = insertMainCurrency(db)
+        }
+
         /** Opens the database file [name], creating or upgrading it as needed. */
         fun open(context: Context, name: String): FinanceDatabase =
-            Room.databaseBuilder(context, FinanceDatabase::class.java, name).addMigrations(GROUPS).build()
+            Room.databaseBuilder(context, FinanceDatabase::class.java, name)
+                .addMigrations(GROUPS).addCallback(INITIAL_DATA).build()
     }
 }

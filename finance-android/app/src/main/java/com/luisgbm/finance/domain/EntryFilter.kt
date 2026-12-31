@@ -18,7 +18,7 @@ enum class TypeFilter(val label: String) {
 /**
  * Narrows a list of entries or schedules down. The [query] is looked for in descriptions, categories
  * and accounts, ignoring case and accents, or compares amounts: `>5`, `<100`, `=500`, or `~1000` for
- * anything within 10%.
+ * anything within 10%. An exchanged amount matches in either currency.
  */
 data class EntryFilter(val query: String = "", val type: TypeFilter = TypeFilter.ALL) : Serializable {
     val isActive: Boolean get() = query.isNotBlank() || type != TypeFilter.ALL
@@ -30,7 +30,7 @@ data class EntryFilter(val query: String = "", val type: TypeFilter = TypeFilter
             EntryType.INCOME -> TypeFilter.INCOME
             EntryType.TRANSFER_EXPENSE, EntryType.TRANSFER_INCOME -> TypeFilter.TRANSFERS
         }
-        return matches(entryType, entry.value, listOf(entry.description, entry.categoryName, entry.counterpartName))
+        return matches(entryType, listOfNotNull(entry.value, entry.other?.cents), listOf(entry.description, entry.categoryName, entry.counterpartName))
     }
 
     fun matches(schedule: ScheduledTransaction): Boolean {
@@ -41,7 +41,7 @@ data class EntryFilter(val query: String = "", val type: TypeFilter = TypeFilter
         }
         return matches(
             scheduleType,
-            schedule.value,
+            listOfNotNull(schedule.value, schedule.other?.cents),
             listOf(
                 schedule.description, schedule.categoryName, schedule.accountName,
                 schedule.originAccountName, schedule.destinationAccountName,
@@ -49,7 +49,7 @@ data class EntryFilter(val query: String = "", val type: TypeFilter = TypeFilter
         )
     }
 
-    private fun matches(entryType: TypeFilter, value: Long, texts: List<String?>): Boolean {
+    private fun matches(entryType: TypeFilter, values: List<Long>, texts: List<String?>): Boolean {
         if (type != TypeFilter.ALL && type != entryType) return false
         val text = query.trim()
         if (text.isEmpty()) return true
@@ -59,11 +59,13 @@ data class EntryFilter(val query: String = "", val type: TypeFilter = TypeFilter
             if (rest.isBlank()) return true
             val amount = parseMoney(rest)
             if (amount != null) {
-                return when (text.first()) {
-                    '>' -> value > amount
-                    '<' -> value < amount
-                    '=' -> value == amount
-                    else -> abs(value - amount) * 10 <= amount
+                return values.any { value ->
+                    when (text.first()) {
+                        '>' -> value > amount
+                        '<' -> value < amount
+                        '=' -> value == amount
+                        else -> abs(value - amount) * 10 <= amount
+                    }
                 }
             }
         }

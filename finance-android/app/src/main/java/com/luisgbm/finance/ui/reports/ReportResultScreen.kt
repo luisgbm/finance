@@ -25,6 +25,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.luisgbm.finance.data.repository.MissingRatesException
+import com.luisgbm.finance.data.repository.Report
 import com.luisgbm.finance.data.repository.ReportOptionsRepository
 import com.luisgbm.finance.data.repository.ReportRepository
 import com.luisgbm.finance.data.repository.ReportResult
@@ -54,8 +56,8 @@ import kotlinx.coroutines.flow.stateIn
 
 sealed interface ReportResultUiState {
     data object Loading : ReportResultUiState
-    data object Failed : ReportResultUiState
-    data class Ready(val result: ReportResult, val subtitle: String, val forecast: Boolean) : ReportResultUiState
+    data class Failed(val message: String) : ReportResultUiState
+    data class Ready(val report: Report, val subtitle: String, val forecast: Boolean) : ReportResultUiState
 }
 
 @HiltViewModel
@@ -74,9 +76,14 @@ class ReportResultViewModel @Inject constructor(
                 ReportResultUiState.Ready(reports.build(kind, chosen), chosen.describe(kind), chosen.forecast)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: MissingRatesException) {
+                ReportResultUiState.Failed(
+                    "This report covers several currencies, and their exchange rates have not been looked up yet. " +
+                        "Connect to the internet and try again.",
+                )
             } catch (e: Exception) {
                 Log.e("Finance", "Could not build report $kind", e)
-                ReportResultUiState.Failed
+                ReportResultUiState.Failed("An error occurred while building the report, please try again.")
             },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ReportResultUiState.Loading)
@@ -99,8 +106,8 @@ fun ReportResultScreen(onBack: () -> Unit, viewModel: ReportResultViewModel = hi
     FinanceScaffold(title = viewModel.kind.title, onBack = onBack) { padding ->
         when (val current = state) {
             ReportResultUiState.Loading -> Unit
-            ReportResultUiState.Failed -> ScreenList(padding) {
-                item { EmptyMessage("An error occurred while building the report, please try again.") }
+            is ReportResultUiState.Failed -> ScreenList(padding) {
+                item { EmptyMessage(current.message) }
             }
             is ReportResultUiState.Ready -> ReportContent(current, viewModel.kind.categoryType, padding)
         }
@@ -114,39 +121,46 @@ private fun ReportContent(
     padding: PaddingValues,
 ) {
     val colors = LocalFinanceColors.current
+    val currency = state.report.currency
     val typeColor = if (type == CategoryType.INCOME) colors.incomeMark else colors.expenseMark
     val typeLabel = if (type == CategoryType.INCOME) "Incomes" else "Expenses"
     ScreenList(padding) {
         item {
             Text(
-                state.subtitle,
+                state.subtitle + if (state.report.isConverted) {
+                    "\nIn $currency, at the latest exchange rates"
+                } else {
+                    ""
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        when (val result = state.result) {
+        when (val result = state.report.result) {
             is ReportResult.Cashflow -> columnReport(
                 groups = result.buckets.map { ChartGroup(it.label, listOf(it.income, it.expense)) },
                 series = listOf(
                     ChartSeries("Incomes", colors.incomeMark),
                     ChartSeries("Expenses", colors.expenseMark),
                 ),
+                currency = currency,
                 startAtEnd = !state.forecast,
                 emptyMessage = "No transactions found for the selected options.",
             )
             is ReportResult.OverTime -> columnReport(
                 groups = result.buckets.map { ChartGroup(it.label, listOf(it.value)) },
                 series = listOf(ChartSeries(typeLabel, typeColor)),
+                currency = currency,
                 startAtEnd = !state.forecast,
                 emptyMessage = "No ${typeLabel.lowercase()} found for the selected options.",
             )
             is ReportResult.Categories -> when {
                 result.totals.isEmpty() ->
                     item { EmptyMessage("No ${typeLabel.lowercase()} found for the selected options.") }
-                result.chartType == ChartType.PIE -> item { CategoryPieChart(result.totals) }
-                else -> item { CategoryBarChart(result.totals, typeColor) }
+                result.chartType == ChartType.PIE -> item { CategoryPieChart(result.totals, currency) }
+                else -> item { CategoryBarChart(result.totals, currency, typeColor) }
             }
-            is ReportResult.Stats -> item { StatisticsCards(result.statistics) }
+            is ReportResult.Stats -> item { StatisticsCards(result.statistics, currency) }
         }
     }
 }
@@ -155,6 +169,7 @@ private fun ReportContent(
 private fun LazyListScope.columnReport(
     groups: List<ChartGroup>,
     series: List<ChartSeries>,
+    currency: String,
     startAtEnd: Boolean,
     emptyMessage: String,
 ) {
@@ -162,9 +177,9 @@ private fun LazyListScope.columnReport(
         item { EmptyMessage(emptyMessage) }
         return
     }
-    item { ColumnChart(groups, series, startAtEnd) }
+    item { ColumnChart(groups, series, currency, startAtEnd) }
     item { TableRow(listOf("") + series.map { it.name }, header = true) }
-    items(groups) { group -> TableRow(listOf(group.label) + group.values.map(::formatMoney)) }
+    items(groups) { group -> TableRow(listOf(group.label) + group.values.map { formatMoney(it, currency) }) }
 }
 
 @Composable
@@ -183,17 +198,17 @@ private fun TableRow(cells: List<String>, header: Boolean = false) {
 }
 
 @Composable
-private fun StatisticsCards(statistics: Statistics) {
+private fun StatisticsCards(statistics: Statistics, currency: String) {
     val colors = LocalFinanceColors.current
     Column {
-        AveragesCard("Expenses", statistics.expenses, colors.expenseText)
-        AveragesCard("Incomes", statistics.incomes, colors.incomeText)
-        TopCategoriesCard("Top 5 Expense categories", statistics.topExpenseCategories, colors.expenseText)
-        TopCategoriesCard("Top 5 Income categories", statistics.topIncomeCategories, colors.incomeText)
+        AveragesCard("Expenses", statistics.expenses, colors.expenseText, currency)
+        AveragesCard("Incomes", statistics.incomes, colors.incomeText, currency)
+        TopCategoriesCard("Top 5 Expense categories", statistics.topExpenseCategories, colors.expenseText, currency)
+        TopCategoriesCard("Top 5 Income categories", statistics.topIncomeCategories, colors.incomeText, currency)
         SectionCard("Net worth") {
-            NetWorthRow("Current", statistics.currentNetWorth)
-            NetWorthRow("Highest", statistics.highestNetWorth)
-            NetWorthRow("Lowest", statistics.lowestNetWorth)
+            NetWorthRow("Current", statistics.currentNetWorth, currency)
+            NetWorthRow("Highest", statistics.highestNetWorth, currency)
+            NetWorthRow("Lowest", statistics.lowestNetWorth, currency)
         }
         SectionCard("Transactions") {
             StatRow("Expenses", statistics.expenseCount.toString())
@@ -208,29 +223,29 @@ private fun StatisticsCards(statistics: Statistics) {
 }
 
 @Composable
-private fun AveragesCard(title: String, averages: Averages, color: Color) {
+private fun AveragesCard(title: String, averages: Averages, color: Color, currency: String) {
     SectionCard(title) {
-        StatRow("Daily average", formatMoney(averages.daily), color)
-        StatRow("Monthly average", formatMoney(averages.monthly), color)
-        StatRow("Yearly average", formatMoney(averages.yearly), color)
+        StatRow("Daily average", formatMoney(averages.daily, currency), color)
+        StatRow("Monthly average", formatMoney(averages.monthly, currency), color)
+        StatRow("Yearly average", formatMoney(averages.yearly, currency), color)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        StatRow("Total for period", formatMoney(averages.total), color)
+        StatRow("Total for period", formatMoney(averages.total, currency), color)
     }
 }
 
 @Composable
-private fun TopCategoriesCard(title: String, categories: List<CategoryTotal>, color: Color) {
+private fun TopCategoriesCard(title: String, categories: List<CategoryTotal>, color: Color, currency: String) {
     SectionCard(title) {
         if (categories.isEmpty()) {
             Text("No data for this period.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        categories.forEach { StatRow(it.name, formatMoney(it.value), color) }
+        categories.forEach { StatRow(it.name, formatMoney(it.value, currency), color) }
     }
 }
 
 @Composable
-private fun NetWorthRow(label: String, value: Long) =
-    StatRow(label, formatMoney(value), LocalFinanceColors.current.amount(value))
+private fun NetWorthRow(label: String, value: Long, currency: String) =
+    StatRow(label, formatMoney(value, currency), LocalFinanceColors.current.amount(value))
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {

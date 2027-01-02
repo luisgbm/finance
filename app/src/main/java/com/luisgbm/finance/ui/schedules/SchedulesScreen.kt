@@ -2,8 +2,9 @@ package com.luisgbm.finance.ui.schedules
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
@@ -20,7 +21,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,8 +31,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.domain.EntryFilter
+import com.luisgbm.finance.domain.FORECAST_DAYS
+import com.luisgbm.finance.domain.Money
+import com.luisgbm.finance.domain.ScheduleCalculator
 import com.luisgbm.finance.domain.TimeTicker
 import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.CategoryType
@@ -43,8 +47,11 @@ import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.LabeledLines
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.ScrollToTopOnChange
+import com.luisgbm.finance.ui.components.SearchBackHandler
 import com.luisgbm.finance.ui.components.SearchHelp
 import com.luisgbm.finance.ui.components.SectionTitle
+import com.luisgbm.finance.ui.components.UNKNOWN_AMOUNT
 import com.luisgbm.finance.ui.components.display
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,24 +65,30 @@ import kotlinx.coroutines.flow.stateIn
 data class ScheduleItem(val schedule: ScheduledTransaction, val isDue: Boolean)
 data class ScheduleGroup(val date: LocalDate, val isToday: Boolean, val items: List<ScheduleItem>)
 
-/** The schedules matching [filter], grouped by due day, soonest first. */
-data class ScheduleList(val groups: List<ScheduleGroup>, val filter: EntryFilter)
+data class ScheduleList(
+    /** The schedules matching [filter], grouped by due day, soonest first. */
+    val groups: List<ScheduleGroup>,
+    val filter: EntryFilter,
+    /** What all schedules, matching or not, add up to in the next days. Null if an exchange rate is missing. */
+    val forecast: Money?,
+)
 
 @HiltViewModel
 class SchedulesViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     repository: ScheduleRepository,
+    currencies: CurrencyRepository,
     ticker: TimeTicker,
 ) : ViewModel() {
     val filter: StateFlow<EntryFilter> = savedStateHandle.getStateFlow(FILTER, EntryFilter())
 
     /** Null until loaded. */
     val list: StateFlow<ScheduleList?> =
-        combine(repository.schedules, ticker.now, filter) { schedules, now, filter ->
+        combine(repository.schedules, ticker.now, filter, currencies.rates) { schedules, now, filter, rates ->
             val groups = schedules.filter(filter::matches).groupBy { it.nextDate.toLocalDate() }.map { (date, group) ->
                 ScheduleGroup(date, date == now.toLocalDate(), group.map { ScheduleItem(it, it.nextDate <= now) })
             }
-            ScheduleList(groups, filter)
+            ScheduleList(groups, filter, ScheduleCalculator.netForecast(schedules, rates, now))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setFilter(filter: EntryFilter) {
@@ -97,47 +110,50 @@ fun SchedulesScreen(
     val list by viewModel.list.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     var searchFocused by remember { mutableStateOf(false) }
+    SearchBackHandler(filter, searchFocused, viewModel::setFilter)
     FinanceScaffold(
-        title = "Scheduled Transactions",
+        title = "Scheduled transactions",
+        // Never missing, so that the title doesn't move once the amount is known.
+        subtitle = "Next $FORECAST_DAYS days: " +
+            list?.let { it.forecast?.let(::formatMoney) ?: UNKNOWN_AMOUNT }.orEmpty(),
         actions = {
             IconButton(onClick = onAdd) {
                 Icon(Icons.Filled.Add, contentDescription = "New scheduled transaction")
             }
         },
-        belowTitle = { EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it }) },
     ) { padding ->
         val current = list ?: return@FinanceScaffold
-        if (searchFocused && filter.query.isBlank()) {
-            SearchHelp(Modifier.padding(padding))
-            return@FinanceScaffold
-        }
-        // Start each search at the top; otherwise what it adds could appear out of sight, above.
-        key(current.filter) {
-            ScreenList(padding) {
-                if (current.groups.isEmpty()) {
-                    item {
-                        EmptyMessage(
-                            if (current.filter.isActive) {
-                                "No matches."
-                            } else {
-                                "Nothing scheduled. Tap + to plan a transaction or transfer."
-                            },
-                        )
-                    }
-                }
-                current.groups.forEach { group ->
-                    item(key = group.date.toString()) {
-                        SectionTitle(if (group.isToday) "Today" else group.date.display())
-                    }
-                    items(group.items, key = { it.schedule.id }) { item ->
-                        ScheduleCard(
-                            item,
-                            onEdit = { onEdit(item.schedule.id) },
-                            onPay = { onPay(item.schedule.id) },
-                        )
-                    }
-                }
+        val listState = rememberLazyListState()
+        ScrollToTopOnChange(listState, current.filter)
+        ScreenList(padding, state = listState) {
+            item(key = "search") {
+                EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it })
             }
+            if (searchFocused && filter.query.isBlank()) {
+                item(key = "help") { SearchHelp() }
+            } else {
+                schedules(current, onEdit, onPay)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.schedules(list: ScheduleList, onEdit: (Long) -> Unit, onPay: (Long) -> Unit) {
+    if (list.groups.isEmpty()) {
+        item {
+            EmptyMessage(
+                if (list.filter.isActive) {
+                    "No matches."
+                } else {
+                    "Nothing scheduled. Tap + to plan a transaction or transfer."
+                },
+            )
+        }
+    }
+    list.groups.forEach { group ->
+        item(key = group.date.toString()) { SectionTitle(if (group.isToday) "Today" else group.date.display()) }
+        items(group.items, key = { it.schedule.id }) { item ->
+            ScheduleCard(item, onEdit = { onEdit(item.schedule.id) }, onPay = { onPay(item.schedule.id) })
         }
     }
 }

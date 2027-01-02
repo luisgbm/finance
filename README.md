@@ -7,13 +7,14 @@ A personal money manager for Android. It works offline, has no login, and keeps 
 - **Accounts** with an opening balance, arranged by dragging them into groups, and your net worth at the top
 - **Transactions and transfers**, which can be marked as pending until they clear
 - **Three views of each account**: cleared, pending, and a forecast of the next 30 days
-- **Scheduled transactions and transfers**, once or repeating, with a badge when payments are due
+- **Scheduled transactions and transfers**, once or repeating, with a badge when payments are due and what
+  the next 30 days add up to
 - **Multiple currencies**, with daily exchange rates and totals in your main currency
 - **Search** by text or amount (`>5`, `<100`, `=500`, `~1000`), and filter by type
 - **Six reports**, historical or forecast: cashflow, expense and income categories compared, each over time,
   and statistics
 - **Export and import** of everything as a single file
-- **Light and dark themes**
+- **Light and dark themes**, following the device or chosen in Settings
 
 ## Build and run
 

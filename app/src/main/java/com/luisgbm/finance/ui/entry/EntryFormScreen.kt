@@ -262,6 +262,14 @@ private fun AccountField(
 private fun RepeatFields(state: EntryFormUiState, form: EntryForm, edit: ((EntryForm) -> EntryForm) -> Unit) {
     SwitchRow("Repeat", form.repeat) { checked -> edit { it.copy(repeat = checked) } }
     if (!form.repeat) return
+    if (form.startsOver) {
+        Text(
+            "With a different date, frequency or interval, the schedule starts over and the payments already made " +
+                "no longer count.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
     DropdownField(
         "Frequency", RepeatFrequency.entries, form.frequency, RepeatFrequency::label,
         onSelect = { frequency -> edit { it.copy(frequency = frequency) } },

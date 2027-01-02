@@ -57,7 +57,8 @@ and the "Today" heading right while the app stays open.
 | `AccountArrangement.kt` | Groups, account order, net worth |
 | `AccountLedger.kt` | The Cleared, Pending and Forecast views of an account |
 | `EntryFilter.kt` | Search and type filter |
-| `ScheduleCalculator.kt` | Dates of repeating schedules |
+| `ThemeMode.kt` | Dark, light or system theme |
+| `ScheduleCalculator.kt` | Dates of repeating schedules, and what is scheduled for the next 30 days |
 | `report/DateRanges.kt` | Turns periods into date ranges and ranges into chart buckets |
 | `report/ReportCalculator.kt` | Aggregations behind every report |
 | `report/ReportOptions.kt` | Report kinds and their options |
@@ -75,6 +76,7 @@ and the "Today" heading right while the app stays open.
 | `ScheduleRepository` | Schedules, and paying them |
 | `ReportRepository` | Loads what a report needs, converts it to one currency and runs the calculation |
 | `ReportOptionsRepository` | Each report's last options, as JSON in DataStore |
+| `ThemeRepository` | The chosen theme, in the same DataStore |
 | `BackupRepository` | Export and import |
 
 ### Database
@@ -131,7 +133,7 @@ chose. Copying the live database could miss recent changes, which SQLite keeps i
    fails, nothing changes.
 
 Import then clears the saved report options, which refer to ids that were replaced, and restarts navigation
-so that no open screen can save over an unrelated entry.
+so that no open screen can save over an unrelated entry. The theme is kept.
 
 `app/src/test/resources/desktop-schema.sql` is the desktop app's schema, kept to test that its files
 can still be imported.
@@ -157,7 +159,7 @@ classes in `Routes.kt`.
 | Home | Accounts, account form, group form, an account's entries, entry form |
 | Schedule | Schedules, schedule form, pay form |
 | Reports | Report list, options, account or category selection, result |
-| Settings | Categories, category form, currencies, add currency, export, import |
+| Settings | Categories, category form, currencies, add currency, theme, export, import |
 
 ### Forms
 

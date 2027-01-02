@@ -23,6 +23,9 @@ private fun months(first: YearMonth, last: YearMonth) =
 /**
  * Resolves a period against [today]. "Last/next N months" always includes the current month, so a
  * monthly breakdown yields exactly N buckets.
+ *
+ * A forecast never starts before today: what is already recorded isn't part of it, so counting the
+ * days behind us would make its averages too low.
  */
 fun PeriodSelection.toRange(forecast: Boolean, today: LocalDate): DateRange {
     val month = YearMonth.from(today)
@@ -30,7 +33,7 @@ fun PeriodSelection.toRange(forecast: Boolean, today: LocalDate): DateRange {
     fun lastMonths(n: Long) = DateRange(month.minusMonths(n - 1).atDay(1).atStartOfDay(), endOfToday)
     fun nextMonths(n: Long) = months(month, month.plusMonths(n - 1))
 
-    return when (period) {
+    val range = when (period) {
         Period.THIS_MONTH -> if (forecast) nextMonths(1) else lastMonths(1)
         Period.LAST_MONTH -> month.minusMonths(1).let { months(it, it) }
         Period.LAST_3_MONTHS -> lastMonths(3)
@@ -47,6 +50,12 @@ fun PeriodSelection.toRange(forecast: Boolean, today: LocalDate): DateRange {
         Period.LAST_YEAR -> months(YearMonth.of(today.year - 1, 1), YearMonth.of(today.year - 1, 12))
         Period.ALL_TIME -> DateRange(null, endOfToday)
         Period.CUSTOM -> DateRange(startDate?.atStartOfDay(), (endDate ?: today).endOfDay())
+    }
+    val startOfToday = today.atStartOfDay()
+    return if (forecast && range.end >= startOfToday) {
+        range.copy(start = maxOf(range.start ?: startOfToday, startOfToday))
+    } else {
+        range
     }
 }
 
@@ -77,8 +86,8 @@ fun Breakdown.label(start: LocalDate): String = when (this) {
     Breakdown.YEARS -> start.year.toString()
 }
 
-/** Safety limit on chart length: about 13 years of daily buckets. */
-private const val MAX_BUCKETS = 5000
+/** Safety limit on chart length, in case of absurd dates: over 270 years of daily buckets. */
+private const val MAX_BUCKETS = 100_000
 
 /** Every bucket from [start] to [end], so charts show empty periods as zero instead of skipping them. */
 fun Breakdown.buckets(start: LocalDate, end: LocalDate): List<LocalDate> =

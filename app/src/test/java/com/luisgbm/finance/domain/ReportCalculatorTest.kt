@@ -14,6 +14,7 @@ import com.luisgbm.finance.domain.report.bucketStart
 import com.luisgbm.finance.domain.report.label
 import com.luisgbm.finance.domain.report.toRange
 import java.time.LocalDate
+import com.luisgbm.finance.domain.report.buckets
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -35,9 +36,16 @@ class ReportCalculatorTest {
         assertEquals("2023-10-01" to "2024-03-15", range(Period.LAST_6_MONTHS))
         assertEquals("2023-01-01" to "2023-12-31", range(Period.LAST_YEAR))
         assertEquals(null to "2024-03-15", range(Period.ALL_TIME))
-        assertEquals("2024-03-01" to "2024-03-31", range(Period.THIS_MONTH, forecast = true))
-        assertEquals("2024-03-01" to "2024-05-31", range(Period.NEXT_3_MONTHS, forecast = true))
-        assertEquals("2024-01-01" to "2024-12-31", range(Period.THIS_YEAR, forecast = true))
+    }
+
+    @Test
+    fun `forecasts never start before today`() {
+        assertEquals("2024-03-15" to "2024-03-31", range(Period.THIS_MONTH, forecast = true))
+        assertEquals("2024-04-01" to "2024-04-30", range(Period.NEXT_MONTH, forecast = true))
+        assertEquals("2024-03-15" to "2024-05-31", range(Period.NEXT_3_MONTHS, forecast = true))
+        assertEquals("2024-03-15" to "2024-12-31", range(Period.THIS_YEAR, forecast = true))
+        val custom = PeriodSelection(Period.CUSTOM, "2024-03-01", "2024-04-10").toRange(true, today)
+        assertEquals("2024-03-15" to "2024-04-10", "${custom.start?.toLocalDate()}" to "${custom.end.toLocalDate()}")
     }
 
     @Test
@@ -76,6 +84,12 @@ class ReportCalculatorTest {
         val items = listOf(item("2022-06-01T00:00", EntryType.INCOME, 1))
         assertEquals(3, ReportCalculator.cashflow(items, Breakdown.YEARS, allTime).size)
         assertEquals(emptyList<CashflowBucket>(), ReportCalculator.cashflow(emptyList(), Breakdown.YEARS, allTime))
+    }
+
+    @Test
+    fun `long daily charts reach the last day`() {
+        val end = LocalDate.parse("2024-03-15")
+        assertEquals(end, Breakdown.DAYS.buckets(LocalDate.parse("1980-01-01"), end).last())
     }
 
     @Test
@@ -125,7 +139,47 @@ class ReportCalculatorTest {
         )
         assertEquals("March, April and May", 300, stats.expenses.total)
         assertEquals(1, stats.transferCount)
-        assertEquals("the overdue March payment is not projected again", 400, stats.lowestNetWorth)
-        assertEquals(1_400, stats.highestNetWorth)
+        assertEquals("after the overdue March payment and April's", 300, stats.lowestNetWorth)
+        assertEquals(1_300, stats.highestNetWorth)
+        assertEquals("300 over the 78 days from today", 4, stats.expenses.daily)
+    }
+
+    private val now = dt("2024-03-15T12:00")
+
+    @Test
+    fun `overdue occurrences count as happening today, however old`() {
+        val schedules = listOf(schedule("2024-01-10T00:00", 100, frequency = RepeatFrequency.MONTHS))
+        fun cashflow(period: Period): List<CashflowBucket> {
+            val range = PeriodSelection(period).toRange(true, today)
+            return ReportCalculator.cashflow(
+                ReportCalculator.project(schedules, now, range.end), Breakdown.MONTHS, range,
+            )
+        }
+        assertEquals(
+            "January, February and March are still to be paid",
+            listOf(CashflowBucket("Mar 2024", 0, 300), CashflowBucket("Apr 2024", 0, 100), CashflowBucket("May 2024", 0, 100)),
+            cashflow(Period.NEXT_3_MONTHS),
+        )
+        assertEquals(listOf(CashflowBucket("Apr 2024", 0, 100)), cashflow(Period.NEXT_MONTH))
+    }
+
+    @Test
+    fun `a forecast of a later period starts from the net worth expected by then`() {
+        val stats = ReportCalculator.forecastStatistics(
+            schedules = listOf(
+                schedule("2024-02-20T00:00", 50, transferTo = 2),
+                schedule("2024-03-20T00:00", 400),
+                schedule("2024-04-10T00:00", 30, CategoryType.INCOME),
+                schedule("2024-04-20T00:00", 20, transferTo = 2),
+            ),
+            range = PeriodSelection(Period.NEXT_MONTH).toRange(true, today),
+            accountIds = setOf(1),
+            currentNetWorth = 1_000,
+            now = now,
+        )
+        assertEquals(1_000, stats.currentNetWorth)
+        assertEquals("1000 - 50 - 400", 550, stats.lowestNetWorth)
+        assertEquals(580, stats.highestNetWorth)
+        assertEquals(listOf(0, 1, 1), listOf(stats.expenseCount, stats.incomeCount, stats.transferCount))
     }
 }

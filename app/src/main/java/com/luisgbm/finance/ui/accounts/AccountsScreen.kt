@@ -4,11 +4,13 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Done
@@ -19,16 +21,17 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,10 +45,10 @@ import com.luisgbm.finance.domain.AccountSection
 import com.luisgbm.finance.domain.CurrencyRates
 import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.formatMoney
-import com.luisgbm.finance.domain.model.Account
 import com.luisgbm.finance.ui.components.EmptyMessage
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.UNKNOWN_AMOUNT
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -87,7 +90,9 @@ fun AccountsScreen(
     var wantsEditing by rememberSaveable { mutableStateOf(false) }
     val current = arrangement
     // There is nothing to edit once the last account and group are gone.
-    val editing = wantsEditing && current?.isEmpty != true
+    val isEmpty = current?.isEmpty == true
+    LaunchedEffect(isEmpty) { if (isEmpty) wantsEditing = false }
+    val editing = wantsEditing && !isEmpty
     BackHandler(enabled = editing) { wantsEditing = false }
 
     FinanceScaffold(
@@ -116,7 +121,7 @@ fun AccountsScreen(
                 onEditAccount = onEditAccount,
                 onEditGroup = onEditGroup,
             )
-            else -> ScreenList(padding) {
+            else -> ScreenList(padding, spacing = 8.dp) {
                 if (current.isEmpty) item { EmptyMessage("No accounts yet. Tap + to add your first one.") }
                 val visible = current.sections.filter { it.group != null || it.accounts.isNotEmpty() }
                 items(visible, key = { it.group?.id ?: "ungrouped" }) { SectionCard(it, current.rates, onOpen) }
@@ -155,37 +160,51 @@ private fun AddMenu(onAddAccount: () -> Unit, onAddGroup: () -> Unit) {
 private fun SectionCard(section: AccountSection, rates: CurrencyRates, onOpen: (Long) -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         if (section.group != null) {
-            ListItem(
-                leadingContent = {
-                    Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                },
-                headlineContent = {
-                    Text(section.group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                },
-                supportingContent = { Balance(section.total(rates), FontWeight.Bold) },
-            )
+            CompactRow(section.group.name, section.total(rates), FontWeight.Bold) {
+                Icon(
+                    Icons.Filled.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 12.dp).size(20.dp),
+                )
+            }
             HorizontalDivider()
             if (section.accounts.isEmpty()) {
                 Text(
                     "No accounts in this group. Tap the pencil above to move some here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
         }
-        section.accounts.forEach { AccountRow(it, onOpen = { onOpen(it.id) }) }
+        section.accounts.forEach { account ->
+            CompactRow(
+                account.name,
+                Money(account.balance, account.currency),
+                modifier = Modifier.clickable { onOpen(account.id) },
+            )
+        }
     }
 }
 
+/** A name and its balance on one line, no taller than is comfortable to tap. */
 @Composable
-private fun AccountRow(account: Account, onOpen: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(account.name) },
-        supportingContent = { Balance(Money(account.balance, account.currency)) },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-        modifier = Modifier.clickable(onClick = onOpen),
-    )
+private fun CompactRow(
+    name: String,
+    balance: Money?,
+    fontWeight: FontWeight? = null,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Text(name, Modifier.weight(1f).padding(end = 12.dp), fontWeight = fontWeight)
+        Balance(balance, fontWeight)
+    }
 }
 
 @Composable
@@ -196,6 +215,3 @@ internal fun Balance(money: Money?, fontWeight: FontWeight? = null) {
         fontWeight = fontWeight,
     )
 }
-
-/** Shown for a total that needs an exchange rate which has never been looked up. */
-private const val UNKNOWN_AMOUNT = "—"

@@ -7,16 +7,21 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -27,11 +32,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeUp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,13 +48,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.luisgbm.finance.MainActivity
+import com.luisgbm.finance.data.FakeRates
 import com.luisgbm.finance.data.local.FinanceDatabase
+import com.luisgbm.finance.data.remote.ExchangeRates
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
-import com.luisgbm.finance.data.FakeRates
-import com.luisgbm.finance.data.remote.ExchangeRates
 import com.luisgbm.finance.di.NetworkModule
 import com.luisgbm.finance.di.StorageModule
 import com.luisgbm.finance.domain.Money
@@ -253,6 +260,8 @@ class FinanceAppTest {
         screenshot("accounts")
         tap("Schedule")
         waitFor("Due")
+        // Overdue and July rent, and July salary.
+        waitFor("Next 30 days: $1,200.00")
         screenshot("schedules")
         compose.onNodeWithText("Payment: 1 of 12", substring = true).assertExists()
         compose.onAllNodesWithText("$1,500.00").onFirst().performClick()
@@ -285,7 +294,7 @@ class FinanceAppTest {
         compose.onNodeWithText("Infinite Repeat").performScrollTo().performClick()
         screenshot("schedule-form")
         tapIcon("Save")
-        waitFor("Scheduled Transactions")
+        waitFor("Scheduled transactions")
         waitFor("$25.00")
         compose.onNodeWithText("From: Credit Card", substring = true).assertExists()
     }
@@ -772,6 +781,137 @@ class FinanceAppTest {
         pickFile(file)
         waitFor("This file isn't a Finance database.")
         file.delete()
+    }
+
+    @Test
+    fun `the search bar scrolls away with the entries`() {
+        seed()
+        tap("Checking")
+        waitFor("This Month")
+        val field = compose.onNode(hasSetTextAction())
+        field.assertIsDisplayed()
+        val list = compose.onNode(hasScrollToIndexAction())
+        search("salary")
+        list.performTouchInput { swipeUp() }
+        compose.onNode(hasText("Search") and hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("Cleared").assertIsDisplayed()
+        screenshot("ledger-scrolled")
+
+        // Another view starts at the top again, and going back ends the search before leaving.
+        tap("Forecast")
+        compose.waitForIdle()
+        field.assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Search")
+        waitFor("Forecast")
+
+        list.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        field.assertDoesNotExist()
+        compose.onNodeWithText("Cleared").assertIsDisplayed()
+
+        tap("Schedule")
+        waitFor("Due")
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping twice opens a screen only once`() {
+        seed()
+        tap("Schedule")
+        waitFor("Due")
+        // Both taps arrive before the screen could be redrawn, as on a busy device.
+        val card = compose.onNode(hasClickAction() and hasAnyDescendant(hasText("$1,500.00"))).fetchSemanticsNode()
+        compose.runOnUiThread { repeat(2) { card.config[SemanticsActions.OnClick].action?.invoke() } }
+        waitFor("Pay Scheduled Transaction")
+        tapIcon("Save")
+        // A second form would offer to pay the same occurrence again.
+        waitFor("Scheduled transactions")
+        compose.waitForIdle()
+        compose.onNodeWithText("Pay Scheduled Transaction").assertDoesNotExist()
+        compose.onNodeWithText("Payment: 2 of 12", substring = true).assertExists()
+    }
+
+    @Test
+    fun `correcting a schedule keeps its payments`() {
+        seed()
+        tap("Schedule")
+        waitFor("Due")
+        compose.onAllNodesWithText("$1,500.00").onFirst().performClick()
+        waitFor("Pay Scheduled Transaction")
+        tapIcon("Save")
+        waitFor("Payment: 2 of 12", substring = true)
+        compose.onAllNodes(hasContentDescription("More options")).onLast().performClick()
+        tap("Edit")
+        waitFor("Edit Scheduled Transaction")
+        val warning = "the payments already made"
+        replace("Interval", "3")
+        compose.onNodeWithText(warning, substring = true).assertExists()
+        screenshot("schedule-starts-over")
+        replace("Interval", "1")
+        compose.onNodeWithText(warning, substring = true).assertDoesNotExist()
+        replace("Description", "Corrected")
+        tapIcon("Save")
+        waitFor("Description: Corrected", substring = true)
+        compose.onNodeWithText("Payment: 2 of 12", substring = true).assertExists()
+    }
+
+    @Test
+    fun `deleting the last account ends editing`() {
+        runBlocking { accounts.create("Old") }
+        waitFor("Old")
+        tapIcon("Edit accounts and groups")
+        tapIcon("Edit Old")
+        compose.onNodeWithText("Delete").performClick()
+        tap("Delete permanently")
+        waitFor("No accounts yet. Tap + to add your first one.")
+        tapIcon("Add")
+        tap("New account")
+        type("Account Name", "New")
+        tapIcon("Save")
+        waitFor("New")
+        compose.onNodeWithContentDescription("Finish editing").assertDoesNotExist()
+    }
+
+    @Test
+    fun `accessibility services can open the date picker`() {
+        seed()
+        tap("Checking")
+        tapIcon("New transaction")
+        waitFor("Date/Time")
+        compose.onNodeWithText("Date/Time").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Next")
+    }
+
+    /** Of the bottom left corner of the list, which is nothing but background. */
+    private fun backgroundIsDark(): Boolean {
+        compose.waitForIdle()
+        val image = compose.onNode(hasScrollToIndexAction()).captureToImage().asAndroidBitmap()
+        return android.graphics.Color.luminance(image.getPixel(4, image.height - 4)) < 0.5
+    }
+
+    @Test
+    fun `the theme can be chosen in settings`() {
+        tap("Settings")
+        waitFor("System settings")
+        assertEquals("the device's theme is light", false, backgroundIsDark())
+        tap("Theme")
+        waitFor("Dark")
+        compose.onNode(hasText("System settings") and isSelectable()).assertIsSelected()
+        screenshot("theme")
+        tap("Dark")
+        waitFor("Dark")
+        assertGone("System settings")
+        assertEquals(true, backgroundIsDark())
+        screenshot("dark-settings")
+        compose.activityRule.scenario.recreate()
+        waitFor("Dark")
+        assertEquals(true, backgroundIsDark())
+        tap("Theme")
+        tap("Light")
+        waitFor("Light")
+        assertGone("Dark")
+        assertEquals(false, backgroundIsDark())
     }
 
     @Test

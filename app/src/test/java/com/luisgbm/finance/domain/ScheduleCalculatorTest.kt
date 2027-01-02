@@ -1,5 +1,6 @@
 package com.luisgbm.finance.domain
 
+import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.ScheduledTransaction
 import org.junit.Assert.assertEquals
@@ -32,6 +33,25 @@ class ScheduleCalculatorTest {
         val once = schedule("2024-05-10T12:00")
         assertEquals(listOf("2024-05-10T12:00"), once.between("2024-05-01T00:00", "2024-05-31T00:00"))
         assertEquals(emptyList<String>(), once.between("2024-06-01T00:00", "2024-06-30T00:00"))
+    }
+
+    @Test
+    fun `the net forecast covers what is unpaid within 30 days, without transfers`() {
+        val now = dt("2024-06-15T12:00")
+        fun net(vararg schedules: ScheduledTransaction, rates: CurrencyRates = CurrencyRates()) =
+            ScheduleCalculator.netForecast(schedules.toList(), rates, now)
+        val dollars = arrayOf(
+            schedule("2024-05-10T00:00", 100, frequency = RepeatFrequency.MONTHS),
+            schedule("2024-07-15T23:59", 1_000, CategoryType.INCOME),
+            schedule("2024-07-16T00:00", 7_777),
+            schedule("2024-06-20T00:00", 5_000, transferTo = 2),
+        )
+        assertEquals("May, June and July are unpaid", Money(700, "USD"), net(*dollars))
+        assertEquals(Money(0, "USD"), net())
+        val reais = schedule("2024-06-20T00:00", 500).copy(currency = "BRL")
+        assertEquals(Money(-500, "BRL"), net(reais))
+        assertEquals(null, net(*dollars, reais))
+        assertEquals(Money(600, "USD"), net(*dollars, reais, rates = CurrencyRates("USD", mapOf("BRL" to 5.0))))
     }
 
     @Test

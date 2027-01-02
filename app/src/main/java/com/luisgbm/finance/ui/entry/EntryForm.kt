@@ -47,7 +47,19 @@ data class EntryForm(
     val converted: String = "",
     /** The user gave [converted], so [rate] follows from the two amounts instead of the other way around. */
     val isConvertedGiven: Boolean = false,
+    /** The schedule being edited, as it was saved. */
+    val saved: ScheduledTransaction? = null,
 ) {
+    /** Occurrences of the schedule being edited that have been paid. */
+    private val paid: Int get() = saved?.currentRepeatCount ?: 0
+
+    /** Saving would forget the payments already made, because the schedule's dates change. */
+    val startsOver: Boolean
+        get() = saved != null && paid > 0 && repeat && (
+            date != saved.createdDate || frequency != saved.repeatFrequency ||
+                interval.trim().toIntOrNull() != saved.repeatInterval
+            )
+
     fun withValue(value: String): EntryForm = copy(value = value).balanced()
 
     fun withRate(rate: String): EntryForm = copy(rate = rate, isConvertedGiven = false).balanced()
@@ -123,7 +135,13 @@ data class EntryForm(
         if (repeat) {
             if (frequency == null) put(EntryField.FREQUENCY, "Frequency is required")
             validateCount(EntryField.INTERVAL, "Interval", interval)
-            if (!infinite) validateCount(EntryField.END_AFTER, "End After Repetitions", endAfter)
+            if (!infinite) {
+                validateCount(EntryField.END_AFTER, "End After Repetitions", endAfter)
+                val total = endAfter.trim().toIntOrNull()
+                if (total != null && total in 1..paid && !startsOver) {
+                    put(EntryField.END_AFTER, "Must be more than the $paid already paid")
+                }
+            }
         }
     }
 
@@ -216,6 +234,7 @@ data class EntryForm(
             interval = schedule.repeatInterval?.toString().orEmpty(),
             infinite = schedule.infiniteRepeat == true,
             endAfter = schedule.endAfterRepeats?.toString().orEmpty(),
+            saved = schedule,
         )
     }
 }

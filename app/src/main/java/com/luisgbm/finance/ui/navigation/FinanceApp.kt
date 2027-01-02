@@ -169,78 +169,83 @@ private fun NavController.back(from: NavBackStackEntry) {
     if (currentBackStackEntry == from) popBackStack()
 }
 
+/** Opens [route] only if [from] is still showing, so a double tap can't open a form twice and save it twice. */
+private fun NavController.open(from: NavBackStackEntry, route: Any) {
+    if (currentBackStackEntry == from) navigate(route)
+}
+
 private fun NavGraphBuilder.homeGraph(nav: NavController) = navigation<HomeGraph>(AccountsRoute) {
-    composable<AccountsRoute> {
+    composable<AccountsRoute> { from ->
         AccountsScreen(
-            onOpen = { nav.navigate(LedgerRoute(it)) },
-            onAddAccount = { nav.navigate(AccountFormRoute()) },
-            onAddGroup = { nav.navigate(GroupFormRoute()) },
-            onEditAccount = { nav.navigate(AccountFormRoute(it)) },
-            onEditGroup = { nav.navigate(GroupFormRoute(it)) },
+            onOpen = { nav.open(from, LedgerRoute(it)) },
+            onAddAccount = { nav.open(from, AccountFormRoute()) },
+            onAddGroup = { nav.open(from, GroupFormRoute()) },
+            onEditAccount = { nav.open(from, AccountFormRoute(it)) },
+            onEditGroup = { nav.open(from, GroupFormRoute(it)) },
         )
     }
-    composable<GroupFormRoute> { GroupFormScreen(onBack = { nav.back(it) }) }
-    composable<AccountFormRoute> { AccountFormScreen(onBack = { nav.back(it) }) }
-    composable<LedgerRoute> {
+    composable<GroupFormRoute> { from -> GroupFormScreen(onBack = { nav.back(from) }) }
+    composable<AccountFormRoute> { from -> AccountFormScreen(onBack = { nav.back(from) }) }
+    composable<LedgerRoute> { from ->
         LedgerScreen(
-            onBack = { nav.back(it) },
-            onAdd = { accountId -> nav.navigate(EntryFormRoute(accountId, MovementKind.TRANSACTION)) },
+            onBack = { nav.back(from) },
+            onAdd = { accountId -> nav.open(from, EntryFormRoute(accountId, MovementKind.TRANSACTION)) },
             onEdit = { accountId, entry ->
                 val kind = if (entry.type.isTransfer) MovementKind.TRANSFER else MovementKind.TRANSACTION
-                nav.navigate(EntryFormRoute(accountId, kind, entry.id))
+                nav.open(from, EntryFormRoute(accountId, kind, entry.id))
             },
         )
     }
-    composable<EntryFormRoute> { TransactionFormScreen(onBack = { nav.back(it) }) }
+    composable<EntryFormRoute> { from -> TransactionFormScreen(onBack = { nav.back(from) }) }
 }
 
 private fun NavGraphBuilder.scheduleGraph(nav: NavController) = navigation<ScheduleGraph>(SchedulesRoute) {
-    composable<SchedulesRoute> {
+    composable<SchedulesRoute> { from ->
         SchedulesScreen(
-            onAdd = { nav.navigate(ScheduleFormRoute()) },
-            onEdit = { nav.navigate(ScheduleFormRoute(it)) },
-            onPay = { nav.navigate(PayScheduleRoute(it)) },
+            onAdd = { nav.open(from, ScheduleFormRoute()) },
+            onEdit = { nav.open(from, ScheduleFormRoute(it)) },
+            onPay = { nav.open(from, PayScheduleRoute(it)) },
         )
     }
-    composable<ScheduleFormRoute> { ScheduleFormScreen(onBack = { nav.back(it) }) }
-    composable<PayScheduleRoute> { PayScheduleScreen(onBack = { nav.back(it) }) }
+    composable<ScheduleFormRoute> { from -> ScheduleFormScreen(onBack = { nav.back(from) }) }
+    composable<PayScheduleRoute> { from -> PayScheduleScreen(onBack = { nav.back(from) }) }
 }
 
 private fun NavGraphBuilder.reportsGraph(nav: NavController) = navigation<ReportsGraph>(ReportsRoute) {
-    composable<ReportsRoute> { ReportsScreen(onOpen = { nav.navigate(ReportOptionsRoute(it)) }) }
-    composable<ReportOptionsRoute> {
-        val kind = it.toRoute<ReportOptionsRoute>().kind
+    composable<ReportsRoute> { from -> ReportsScreen(onOpen = { nav.open(from, ReportOptionsRoute(it)) }) }
+    composable<ReportOptionsRoute> { from ->
+        val kind = from.toRoute<ReportOptionsRoute>().kind
         ReportOptionsScreen(
-            onBack = { nav.back(it) },
-            onSelectItems = { nav.navigate(ReportSelectionRoute(kind)) },
-            onShow = { nav.navigate(ReportResultRoute(kind)) },
+            onBack = { nav.back(from) },
+            onSelectItems = { nav.open(from, ReportSelectionRoute(kind)) },
+            onShow = { nav.open(from, ReportResultRoute(kind)) },
         )
     }
-    composable<ReportSelectionRoute> { ReportSelectionScreen(onBack = { nav.back(it) }) }
-    composable<ReportResultRoute> { ReportResultScreen(onBack = { nav.back(it) }) }
+    composable<ReportSelectionRoute> { from -> ReportSelectionScreen(onBack = { nav.back(from) }) }
+    composable<ReportResultRoute> { from -> ReportResultScreen(onBack = { nav.back(from) }) }
 }
 
 private fun NavGraphBuilder.settingsGraph(
     nav: NavController,
     onImported: () -> Unit,
 ) = navigation<SettingsGraph>(SettingsRoute) {
-    composable<SettingsRoute> {
+    composable<SettingsRoute> { from ->
         SettingsScreen(
-            onCategories = { nav.navigate(CategoriesRoute) },
-            onCurrencies = { nav.navigate(CurrenciesRoute) },
+            onCategories = { nav.open(from, CategoriesRoute) },
+            onCurrencies = { nav.open(from, CurrenciesRoute) },
             onImported = onImported,
         )
     }
-    composable<CurrenciesRoute> {
-        CurrenciesScreen(onBack = { nav.back(it) }, onAdd = { nav.navigate(AddCurrencyRoute) })
+    composable<CurrenciesRoute> { from ->
+        CurrenciesScreen(onBack = { nav.back(from) }, onAdd = { nav.open(from, AddCurrencyRoute) })
     }
-    composable<AddCurrencyRoute> { AddCurrencyScreen(onBack = { nav.back(it) }) }
-    composable<CategoriesRoute> {
+    composable<AddCurrencyRoute> { from -> AddCurrencyScreen(onBack = { nav.back(from) }) }
+    composable<CategoriesRoute> { from ->
         CategoriesScreen(
-            onBack = { nav.back(it) },
-            onAdd = { type -> nav.navigate(CategoryFormRoute(type)) },
-            onEdit = { category -> nav.navigate(CategoryFormRoute(category.type, category.id)) },
+            onBack = { nav.back(from) },
+            onAdd = { type -> nav.open(from, CategoryFormRoute(type)) },
+            onEdit = { category -> nav.open(from, CategoryFormRoute(category.type, category.id)) },
         )
     }
-    composable<CategoryFormRoute> { CategoryFormScreen(onBack = { nav.back(it) }) }
+    composable<CategoryFormRoute> { from -> CategoryFormScreen(onBack = { nav.back(from) }) }
 }

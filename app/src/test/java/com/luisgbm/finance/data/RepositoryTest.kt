@@ -236,6 +236,10 @@ class RepositoryTest {
         assertTrue(runCatching { statistics(ReportOptions()) }.exceptionOrNull() is MissingRatesException)
         val onlyReais = reports().build(ReportKind.STATISTICS, ReportOptions(selectedIds = setOf(reais)))
         assertEquals("BRL" to false, onlyReais.currency to onlyReais.isConverted)
+        // The scheduled transfer comes from dollars, but what arrives is in reais.
+        val reaisForecast = statistics(ReportOptions(forecast = true, selectedIds = setOf(reais))).statistics
+        assertEquals(500, reaisForecast.lowestNetWorth)
+        assertEquals(1_500, reaisForecast.highestNetWorth)
 
         currencies.refreshRates()
         val report = reports().build(ReportKind.STATISTICS, ReportOptions())
@@ -366,6 +370,35 @@ class RepositoryTest {
         schedules.pay(id, rent)
         assertTrue("removed after its last occurrence", schedules.schedules.first().isEmpty())
         assertEquals(-3_000, balance(wallet))
+    }
+
+    @Test
+    fun `editing a repeating schedule keeps its payments unless its dates change`() = runBlocking {
+        val a = accounts.create("A")
+        val rent = categories.create("Rent", CategoryType.EXPENSE)
+        val draft = transaction(100, "2024-01-31T10:00:00", a, rent)
+        val rule = RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 12)
+        val id = schedules.create(draft, rule)
+        repeat(2) { schedules.pay(id, draft) }
+        suspend fun progress() = schedules.schedules.first().single().let { it.currentRepeatCount to it.nextDate }
+        val paid = 2 to dt("2024-03-31T10:00:00")
+
+        schedules.update(id, draft.copy(value = 200, description = "New"), rule.copy(endAfter = 3))
+        assertEquals(paid, progress())
+        assertEquals(200, schedules.schedules.first().single().value)
+        assertTrue(runCatching { schedules.update(id, draft, rule.copy(endAfter = 2)) }.isFailure)
+        schedules.update(id, draft, rule.copy(endAfter = null))
+        assertEquals(paid, progress())
+
+        schedules.update(id, draft, rule.copy(interval = 2))
+        assertEquals(0 to draft.date, progress())
+        schedules.pay(id, draft)
+        schedules.update(id, draft.copy(date = dt("2024-05-01T10:00:00")), rule.copy(interval = 2))
+        assertEquals(0 to dt("2024-05-01T10:00:00"), progress())
+
+        schedules.pay(id, draft)
+        schedules.update(id, draft.copy(date = dt("2024-05-01T10:00:00")), null)
+        assertEquals("only the next one is left", null to dt("2024-07-01T10:00:00"), progress())
     }
 
     @Test

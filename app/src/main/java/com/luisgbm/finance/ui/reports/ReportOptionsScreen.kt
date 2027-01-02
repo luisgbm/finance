@@ -247,7 +247,7 @@ fun ReportSelectionScreen(onBack: () -> Unit, viewModel: ReportOptionsViewModel 
     ) { padding ->
         if (current == null) return@FinanceScaffold
         val selectedIds = current.selected.map { it.id }.toSet()
-        ScreenList(padding, spacing = false) {
+        ScreenList(padding, spacing = 0.dp) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = viewModel::selectAll, Modifier.weight(1f)) { Text("Select all") }

@@ -84,6 +84,9 @@ of times.
   31 January falls on the last day of February and returns to 31 March.
 - It is **due** when its next date and time have passed. The Schedule tab shows how many are due.
 - Nothing is recorded automatically. The user has to pay each occurrence.
+- The Schedule tab's title shows what the **next 30 days** add up to: scheduled income minus expenses, overdue
+  occurrences included. Transfers don't count, and a search doesn't change it. It is in the currency of those
+  schedules if they share one, otherwise in the main currency.
 
 **Paying** opens a form filled in from the schedule, where anything except the kind (transaction or transfer)
 can be changed. Saving does two things in one database transaction:
@@ -94,8 +97,13 @@ can be changed. Saving does two things in one database transaction:
 Changes made while paying apply to that entry only. An occurrence can be paid before it is due, and can be
 recorded as pending.
 
-**Editing** a repeating schedule restarts it: its payment count goes back to zero and the date in the form
-becomes its first.
+**Editing** a repeating schedule keeps the payments already made. The date in the form is that of its first
+occurrence.
+
+- Changing that date, the frequency or the interval starts it over, with a payment count of zero. The form warns
+  about this.
+- The total number of times has to be more than what is already paid.
+- Turning repetition off leaves only the next occurrence.
 
 ## Currencies
 
@@ -155,7 +163,9 @@ Works the same for an account's entries and for schedules, along with a filter f
 
 Rules for all of them:
 
-- **Historical** reports use cleared entries. **Forecasts** use only unpaid scheduled occurrences.
+- **Historical** reports use cleared entries. **Forecasts** use only unpaid scheduled occurrences, so pending
+  entries are in neither.
+- **Overdue** occurrences, however old, count as happening today in forecasts, because they are still to be paid.
 - Transfers are neither income nor expenses. They only matter in Statistics.
 - Choosing all accounts or categories also covers ones created later.
 - Each report remembers its options.
@@ -166,7 +176,7 @@ Rules for all of them:
 
 - "Last 3 months" and "Next 3 months" both include the current month, so they have three monthly columns.
 - Historical periods end today, except "Last month" and "Last year", which are whole, and custom ones.
-- Forecast periods cover whole months, so they can include overdue occurrences from earlier this month.
+- Forecast periods start today at the earliest and end with a whole month, unless they are custom.
 - Weeks start on Monday.
 - Periods without entries show as zero.
 
@@ -178,15 +188,16 @@ Rules for all of them:
 - **Highest and lowest net worth**, historical: worked back from current balances by replaying every entry of
   the chosen accounts. Entries with the same date and time apply together, so a transfer between two chosen
   accounts doesn't look like a dip.
-- **Highest and lowest net worth**, forecast: starts from the current balance and applies scheduled occurrences
-  from now to the end of the period. Overdue ones are left out.
+- **Highest and lowest net worth**, forecast: starts from the current balance and applies scheduled occurrences,
+  overdue ones first and all at once. For a period that starts later, such as "Next month", what is scheduled
+  before it only sets the net worth it starts from.
 - **Transfers** between two chosen accounts count once.
 
 ## Export and import
 
 `data/repository/BackupRepository.kt`, `data/local/BackupFileReader.kt`
 
-- An export is a complete SQLite database, without the saved report options. It is **not encrypted**.
+- An export is a complete SQLite database, without the saved report options and theme. It is **not encrypted**.
 - Import **replaces everything**. It shows what the file contains and asks first.
 - It is all or nothing: if any row is unusable, nothing changes.
 - Files from older versions are accepted, and those from newer versions are refused.

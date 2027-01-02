@@ -2,7 +2,15 @@ package com.luisgbm.finance.domain
 
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.ScheduledTransaction
+import com.luisgbm.finance.domain.model.toEntryType
 import java.time.LocalDateTime
+import java.time.LocalTime
+
+/** How far ahead the Forecast view of an account and the Schedule tab look. */
+const val FORECAST_DAYS = 30L
+
+/** The end of the last of the next [FORECAST_DAYS] days. */
+fun forecastEnd(now: LocalDateTime): LocalDateTime = now.toLocalDate().plusDays(FORECAST_DAYS).atTime(LocalTime.MAX)
 
 object ScheduleCalculator {
 
@@ -41,4 +49,24 @@ object ScheduleCalculator {
             .filter { it >= start }
             .toList()
     }
+
+    /**
+     * When the unpaid occurrences up to [end] can be paid. Overdue ones are still owed but no longer fit in
+     * the past, so they all count as happening [now].
+     */
+    fun forecast(schedule: ScheduledTransaction, now: LocalDateTime, end: LocalDateTime): List<LocalDateTime> =
+        projectOccurrences(schedule, LocalDateTime.MIN, end).map { maxOf(it, now) }
+
+    /**
+     * What everything scheduled for the next [FORECAST_DAYS] days adds up to, overdue occurrences included.
+     * Transfers only move money around and don't count. Null if an exchange rate is missing.
+     */
+    fun netForecast(schedules: List<ScheduledTransaction>, rates: CurrencyRates, now: LocalDateTime): Money? =
+        rates.total(
+            schedules.mapNotNull { schedule ->
+                val sign = schedule.categoryType?.toEntryType()?.sign ?: return@mapNotNull null
+                val count = projectOccurrences(schedule, LocalDateTime.MIN, forecastEnd(now)).size
+                Money(sign * count * schedule.value, schedule.currency).takeIf { count > 0 }
+            },
+        )
 }

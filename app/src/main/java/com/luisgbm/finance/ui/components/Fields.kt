@@ -33,6 +33,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -176,7 +178,13 @@ private fun PickerField(label: String, value: String, onClick: () -> Unit, modif
         singleLine = true,
         trailingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
         interactionSource = interactions,
-        modifier = modifier.fillMaxWidth(),
+        // Accessibility services don't press the field, they ask for its click action.
+        modifier = modifier.fillMaxWidth().semantics {
+            onClick {
+                currentOnClick()
+                true
+            }
+        },
     )
 }
 

@@ -3,14 +3,8 @@ package com.luisgbm.finance.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,53 +40,53 @@ import com.luisgbm.finance.domain.EntryFilter
 import com.luisgbm.finance.domain.TypeFilter
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 
-/** Goes below a screen's title. While it has the focus and no text, the screen should show [SearchHelp]. */
+/**
+ * The first item of a list, scrolling along with it. While it has the focus and no text, the list should show
+ * [SearchHelp]. The screen also needs a [SearchBackHandler].
+ */
 @Composable
 fun EntrySearchBar(filter: EntryFilter, onChange: (EntryFilter) -> Unit, onFocusChange: (Boolean) -> Unit) {
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val searching = focused || filter.query.isNotEmpty()
-    fun cancel() {
-        focusManager.clearFocus()
-        onChange(filter.copy(query = ""))
-    }
-    BackHandler(enabled = searching, onBack = ::cancel)
-
-    Box(
-        Modifier
+    TextField(
+        value = filter.query,
+        onValueChange = { onChange(filter.copy(query = it)) },
+        placeholder = { Text("Search") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (searching) TextButton(onClick = { focusManager.cancelSearch(filter, onChange) }) { Text("Cancel") }
+                TypeFilterButton(filter.type, onSelect = { onChange(filter.copy(type = it)) })
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        TextField(
-            value = filter.query,
-            onValueChange = { onChange(filter.copy(query = it)) },
-            placeholder = { Text("Search") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (searching) TextButton(onClick = ::cancel) { Text("Cancel") }
-                    TypeFilterButton(filter.type, onSelect = { onChange(filter.copy(type = it)) })
-                }
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChange(it.isFocused)
             },
-            singleLine = true,
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxWidth()
-                .onFocusChanged {
-                    focused = it.isFocused
-                    onFocusChange(it.isFocused)
-                },
-        )
-    }
+    )
+}
+
+/** Going back first ends a search. Separate from the search bar, which is gone while scrolled out of sight. */
+@Composable
+fun SearchBackHandler(filter: EntryFilter, focused: Boolean, onChange: (EntryFilter) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    BackHandler(enabled = focused || filter.query.isNotEmpty()) { focusManager.cancelSearch(filter, onChange) }
+}
+
+private fun FocusManager.cancelSearch(filter: EntryFilter, onChange: (EntryFilter) -> Unit) {
+    clearFocus()
+    onChange(filter.copy(query = ""))
 }
 
 /** Names the chosen type, so that it's clear why entries are missing. */

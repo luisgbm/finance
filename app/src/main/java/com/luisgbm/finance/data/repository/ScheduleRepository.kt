@@ -25,9 +25,26 @@ class ScheduleRepository @Inject constructor(
 
     suspend fun create(draft: EntryDraft, rule: RepeatRule?): Long = dao.insert(newEntity(0, draft, rule))
 
-    /** Replaces the schedule. This restarts it from the draft's date. */
-    suspend fun update(id: Long, draft: EntryDraft, rule: RepeatRule?) {
-        check(dao.update(newEntity(id, draft, rule)) == 1) { "Schedule $id not found" }
+    /**
+     * Replaces the schedule. Payments already made still count, unless its first date, frequency or interval
+     * changes: then its dates are different ones, and it starts over. If it no longer repeats, only the next
+     * occurrence is left.
+     */
+    suspend fun update(id: Long, draft: EntryDraft, rule: RepeatRule?) = database.withTransaction {
+        val old = checkNotNull(dao.get(id)) { "Schedule $id not found" }
+        val new = newEntity(id, draft, rule)
+        val updated = when {
+            !old.repeat || new.createdDate != old.createdDate -> new
+            rule == null -> new.copy(createdDate = old.nextDate, nextDate = old.nextDate)
+            rule.frequency != old.repeatFrequency || rule.interval != old.repeatInterval -> new
+            else -> {
+                val paid = old.currentRepeatCount ?: 0
+                require(rule.endAfter == null || rule.endAfter > paid) { "Nothing would be left of schedule $id" }
+                new.copy(currentRepeatCount = paid, nextDate = old.nextDate)
+            }
+        }
+        dao.update(updated)
+        Unit
     }
 
     suspend fun delete(id: Long) = dao.delete(id)

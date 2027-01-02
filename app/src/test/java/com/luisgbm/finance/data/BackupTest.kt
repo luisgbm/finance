@@ -18,7 +18,9 @@ import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ReportOptionsRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.data.repository.ThemeRepository
 import com.luisgbm.finance.domain.Money
+import com.luisgbm.finance.domain.ThemeMode
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.EntryDraft
@@ -49,6 +51,7 @@ class BackupTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var database: FinanceDatabase
     private lateinit var options: ReportOptionsRepository
+    private lateinit var themes: ThemeRepository
     private lateinit var backups: BackupRepository
     private lateinit var accounts: AccountRepository
     private lateinit var ledger: LedgerRepository
@@ -60,9 +63,9 @@ class BackupTest {
         file = File(folder.root, "backup.db")
         database = Room.inMemoryDatabaseBuilder(context, FinanceDatabase::class.java)
             .addCallback(FinanceDatabase.INITIAL_DATA).build()
-        options = ReportOptionsRepository(
-            PreferenceDataStoreFactory.create { File(folder.root, "options.preferences_pb") },
-        )
+        val dataStore = PreferenceDataStoreFactory.create { File(folder.root, "options.preferences_pb") }
+        options = ReportOptionsRepository(dataStore)
+        themes = ThemeRepository(dataStore)
         backups = BackupRepository(context, database, options)
         accounts = accountsIn(database)
         ledger = LedgerRepository(database, database.ledgerDao())
@@ -131,10 +134,12 @@ class BackupTest {
         accounts.accounts.first().forEach { accounts.delete(it.id) }
         val other = accounts.create("Created later")
         options.update(ReportKind.CASHFLOW) { it.copy(selectedIds = setOf(other)) }
+        themes.set(ThemeMode.DARK)
         import()
 
         assertEquals(original, contents())
         assertEquals("selections of replaced accounts are forgotten", ReportOptions(), options.options(ReportKind.CASHFLOW).first())
+        assertEquals("the theme is kept", ThemeMode.DARK, themes.theme.first())
         val account = original.accounts.first().id
         val newId = ledger.create(
             EntryDraft(1, "", dt("2024-03-01T00:00:00"), Movement.Transaction(account, original.categories.first().id)),

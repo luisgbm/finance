@@ -3,26 +3,40 @@ package com.luisgbm.finance.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luisgbm.finance.data.local.DatabaseContents
+import com.luisgbm.finance.domain.ThemeMode
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.MessageDialog
 import com.luisgbm.finance.ui.components.NavigationRow
@@ -45,10 +59,31 @@ fun SettingsScreen(
         uri?.let(viewModel::openImport)
     }
 
+    val theme by viewModel.theme.collectAsStateWithLifecycle()
+    var choosingTheme by rememberSaveable { mutableStateOf(false) }
+    if (choosingTheme) {
+        ThemeDialog(
+            theme,
+            onSelect = {
+                choosingTheme = false
+                viewModel.setTheme(it)
+            },
+            onDismiss = { choosingTheme = false },
+        )
+    }
+
     FinanceScaffold(title = "Settings") { padding ->
         ScreenList(padding) {
             item { NavigationRow("Categories", onCategories, icon = Icons.Filled.ImportExport) }
             item { NavigationRow("Currencies", onCurrencies, icon = Icons.Filled.CurrencyExchange) }
+            item {
+                NavigationRow(
+                    "Theme",
+                    onClick = { choosingTheme = true },
+                    subtitle = theme?.label.orEmpty(),
+                    icon = Icons.Filled.DarkMode,
+                )
+            }
             item {
                 NavigationRow(
                     "Export data",
@@ -70,6 +105,31 @@ fun SettingsScreen(
     }
 
     BackupResult(state, onImported, onConfirmImport = viewModel::confirmImport, onDismiss = viewModel::reset)
+}
+
+@Composable
+private fun ThemeDialog(selected: ThemeMode?, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Theme") },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(mode == selected, role = Role.RadioButton) { onSelect(mode) }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = mode == selected, onClick = null)
+                        Text(mode.label, Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

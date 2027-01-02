@@ -20,6 +20,11 @@ enum class EntryType(val isTransfer: Boolean, val sign: Int) {
     TRANSFER_INCOME(true, 1),
 }
 
+fun CategoryType.toEntryType(): EntryType = when (this) {
+    CategoryType.EXPENSE -> EntryType.EXPENSE
+    CategoryType.INCOME -> EntryType.INCOME
+}
+
 @Keep
 enum class MovementKind { TRANSACTION, TRANSFER }
 

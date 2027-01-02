@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -32,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +66,8 @@ import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.LabeledLines
 import com.luisgbm.finance.ui.components.ScreenList
+import com.luisgbm.finance.ui.components.ScrollToTopOnChange
+import com.luisgbm.finance.ui.components.SearchBackHandler
 import com.luisgbm.finance.ui.components.SearchHelp
 import com.luisgbm.finance.ui.components.SectionTitle
 import com.luisgbm.finance.ui.components.display
@@ -130,6 +132,7 @@ fun LedgerScreen(
     val view by viewModel.view.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     var searchFocused by remember { mutableStateOf(false) }
+    SearchBackHandler(filter, searchFocused, viewModel::setFilter)
     FinanceScaffold(
         title = ledger?.account?.name.orEmpty(),
         onBack = onBack,
@@ -147,19 +150,20 @@ fun LedgerScreen(
                 Icon(Icons.Filled.Add, contentDescription = "New transaction")
             }
         },
-        belowTitle = {
-            LedgerViewSelector(view, viewModel::show)
-            EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it })
-        },
+        belowTitle = { LedgerViewSelector(view, viewModel::show) },
     ) { padding ->
         val current = ledger ?: return@FinanceScaffold
-        if (searchFocused && filter.query.isBlank()) {
-            SearchHelp(Modifier.padding(padding))
-            return@FinanceScaffold
-        }
-        // Start each view and search at the top; otherwise what it adds could appear out of sight, above.
-        key(current.view, current.filter) {
-            ScreenList(padding) { sections(current, onEdit = { onEdit(viewModel.accountId, it) }) }
+        val listState = rememberLazyListState()
+        ScrollToTopOnChange(listState, current.view to current.filter)
+        ScreenList(padding, state = listState) {
+            item(key = "search") {
+                EntrySearchBar(filter, viewModel::setFilter, onFocusChange = { searchFocused = it })
+            }
+            if (searchFocused && filter.query.isBlank()) {
+                item(key = "help") { SearchHelp() }
+            } else {
+                sections(current, onEdit = { onEdit(viewModel.accountId, it) })
+            }
         }
     }
 }

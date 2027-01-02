@@ -38,6 +38,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,15 +60,22 @@ import com.luisgbm.finance.ui.theme.LocalFinanceColors
 
 private val ContentWidth = 600.dp
 
+/** Shown for a total that needs an exchange rate which has never been looked up. */
+const val UNKNOWN_AMOUNT = "—"
+
 data class TabSpec(val label: String, val icon: ImageVector? = null)
 
-/** A screen with the app's colored top bar and, optionally, a small [overline] above the title, tabs or [belowTitle] beneath it. */
+/**
+ * A screen with the app's colored top bar and, optionally, a small [overline] above
+ * the title or [subtitle] below it, and tabs or [belowTitle] beneath the bar.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
     overline: String? = null,
+    subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     tabs: List<TabSpec> = emptyList(),
     selectedTab: Int = 0,
@@ -82,6 +94,14 @@ fun FinanceScaffold(
                         Column {
                             if (overline != null) Text(overline, style = MaterialTheme.typography.labelMedium)
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (subtitle != null) {
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     },
                     navigationIcon = {
@@ -134,7 +154,7 @@ fun FinanceScaffold(
 fun ScreenList(
     padding: PaddingValues,
     modifier: Modifier = Modifier,
-    spacing: Boolean = true,
+    spacing: Dp = 12.dp,
     state: LazyListState = rememberLazyListState(),
     extraPadding: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
@@ -144,9 +164,22 @@ fun ScreenList(
             modifier = modifier.widthIn(max = ContentWidth).fillMaxSize(),
             state = state,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp + extraPadding),
-            verticalArrangement = Arrangement.spacedBy(if (spacing) 12.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
+    }
+}
+
+/** Makes the next layout start at the top when [shown] changes; otherwise what was added above could go unnoticed. */
+@Composable
+fun ScrollToTopOnChange(state: LazyListState, shown: Any) {
+    // Not saved, so that coming back to a screen keeps its position.
+    var last by remember { mutableStateOf(shown) }
+    SideEffect {
+        if (last != shown) {
+            last = shown
+            state.requestScrollToItem(0)
+        }
     }
 }
 

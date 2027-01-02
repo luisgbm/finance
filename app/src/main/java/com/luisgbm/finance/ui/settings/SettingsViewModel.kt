@@ -7,14 +7,19 @@ import androidx.lifecycle.viewModelScope
 import com.luisgbm.finance.data.local.DatabaseContents
 import com.luisgbm.finance.data.local.InvalidBackupException
 import com.luisgbm.finance.data.repository.BackupRepository
+import com.luisgbm.finance.data.repository.ThemeRepository
+import com.luisgbm.finance.domain.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface BackupState {
@@ -31,10 +36,24 @@ sealed interface BackupState {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val backups: BackupRepository,
+    private val themes: ThemeRepository,
     private val clock: Clock,
 ) : ViewModel() {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
+
+    /** Null until loaded. */
+    val theme: StateFlow<ThemeMode?> = themes.theme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setTheme(theme: ThemeMode) {
+        viewModelScope.launch {
+            try {
+                themes.set(theme)
+            } catch (e: IOException) {
+                Log.e("Finance", "Could not save the theme", e)
+            }
+        }
+    }
 
     fun suggestedFileName(): String = "finance-${LocalDate.now(clock)}.db"
 

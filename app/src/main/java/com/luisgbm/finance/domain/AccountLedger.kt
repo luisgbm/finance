@@ -7,7 +7,6 @@ import com.luisgbm.finance.domain.model.LedgerEntry
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.ScheduledTransaction
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.YearMonth
 
 /** How much an account's view takes into account; each step adds to the ones before it. */
@@ -16,8 +15,6 @@ enum class LedgerView(val label: String) {
     PENDING("Pending"),
     FORECAST("Forecast"),
 }
-
-const val FORECAST_DAYS = 30L
 
 /** What an account shows for [view]. Every list is newest first. */
 data class AccountLedger(
@@ -71,7 +68,7 @@ data class AccountLedger(
             account: Account,
             now: LocalDateTime,
         ): List<LedgerEntry> {
-            val end = now.toLocalDate().plusDays(FORECAST_DAYS).atTime(LocalTime.MAX)
+            val end = forecastEnd(now)
             return schedules.flatMap { schedule ->
                 val entry = schedule.asEntryOf(account) ?: return@flatMap emptyList()
                 ScheduleCalculator.projectOccurrences(schedule, LocalDateTime.MIN, end).map { entry.copy(date = it) }

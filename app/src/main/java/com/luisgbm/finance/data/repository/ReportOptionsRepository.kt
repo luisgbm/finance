@@ -27,7 +27,7 @@ class ReportOptionsRepository @Inject constructor(private val dataStore: DataSto
     }
 
     suspend fun clear() {
-        dataStore.edit { it.clear() }
+        dataStore.edit { saved -> ReportKind.entries.forEach { saved.remove(key(it)) } }
     }
 
     private fun Preferences.read(kind: ReportKind): ReportOptions {

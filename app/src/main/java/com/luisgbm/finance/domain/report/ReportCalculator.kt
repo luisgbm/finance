@@ -2,10 +2,10 @@ package com.luisgbm.finance.domain.report
 
 import com.luisgbm.finance.domain.ScheduleCalculator
 import com.luisgbm.finance.domain.model.EntryType
-import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.LedgerEntry
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.ScheduledTransaction
+import com.luisgbm.finance.domain.model.toEntryType
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -24,11 +24,6 @@ data class ReportItem(
 }
 
 fun LedgerEntry.toReportItem() = ReportItem(id, date, type, categoryId, categoryName, value)
-
-fun CategoryType.toEntryType(): EntryType = when (this) {
-    CategoryType.EXPENSE -> EntryType.EXPENSE
-    CategoryType.INCOME -> EntryType.INCOME
-}
 
 data class CashflowBucket(val label: String, val income: Long, val expense: Long)
 data class TimeBucket(val label: String, val value: Long)
@@ -60,12 +55,15 @@ object ReportCalculator {
     private const val DAYS_PER_YEAR = 365.25
     private const val TOP_CATEGORIES = 5
 
-    /** Expands scheduled income and expenses into dated items. Transfers are internal and excluded. */
-    fun project(schedules: List<ScheduledTransaction>, start: LocalDateTime, end: LocalDateTime): List<ReportItem> =
+    /**
+     * Expands scheduled income and expenses into items dated from [now] to [end], where overdue ones count
+     * as happening now. Transfers are internal and excluded.
+     */
+    fun project(schedules: List<ScheduledTransaction>, now: LocalDateTime, end: LocalDateTime): List<ReportItem> =
         schedules.flatMap { schedule ->
             val type = schedule.categoryType
             if (schedule.kind != MovementKind.TRANSACTION || type == null) return@flatMap emptyList()
-            ScheduleCalculator.projectOccurrences(schedule, start, end).map { date ->
+            ScheduleCalculator.forecast(schedule, now, end).map { date ->
                 ReportItem(
                     schedule.id, date, type.toEntryType(), schedule.categoryId, schedule.categoryName, schedule.value,
                 )
@@ -119,7 +117,9 @@ object ReportCalculator {
     fun historicalStatistics(items: List<ReportItem>, range: DateRange, currentNetWorth: Long): Statistics {
         val inRange = items.filter { it.date in range }
         val start = range.start ?: inRange.minOfOrNull { it.date } ?: range.end
-        val (highest, lowest) = netWorthExtremes(items, currentNetWorth, start, range.end)
+        val effects = items.map { it.date to it.effect }
+        val initial = currentNetWorth - effects.sumOf { it.second }
+        val (highest, lowest) = netWorthExtremes(effects, initial, start, range.end)
         return statistics(
             items = inRange,
             // Both legs of a transfer between selected accounts share an id; count it once.
@@ -132,19 +132,20 @@ object ReportCalculator {
         )
     }
 
+    /** The highest and lowest net worth from [start] to [end], replaying dated [effects] on top of [initial]. */
     private fun netWorthExtremes(
-        items: List<ReportItem>,
-        currentNetWorth: Long,
+        effects: List<Pair<LocalDateTime, Long>>,
+        initial: Long,
         start: LocalDateTime,
         end: LocalDateTime,
     ): Pair<Long, Long> {
-        var running = currentNetWorth - items.sumOf { it.effect }
+        var running = initial
         var atStart = running
         val inWindow = mutableListOf<Long>()
         // Entries sharing a timestamp are applied together, so the two legs of a transfer never
         // show up as a momentary dip in net worth.
-        for ((date, group) in items.groupBy { it.date }.toSortedMap()) {
-            running += group.sumOf { it.effect }
+        for ((date, group) in effects.groupBy { it.first }.toSortedMap()) {
+            running += group.sumOf { it.second }
             if (date <= start) atStart = running else if (date <= end) inWindow += running
         }
         val values = inWindow + atStart
@@ -152,8 +153,8 @@ object ReportCalculator {
     }
 
     /**
-     * Totals cover occurrences inside [range]; net worth is projected from [now] to the range's end.
-     * A null [accountIds] means all accounts.
+     * Everything covers [range]. Net worth at its start already includes what is scheduled between [now]
+     * and then. A null [accountIds] means all accounts.
      */
     fun forecastStatistics(
         schedules: List<ScheduledTransaction>,
@@ -174,22 +175,23 @@ object ReportCalculator {
         val relevant = schedules.filter {
             selected(it.accountId) || selected(it.originAccountId) || selected(it.destinationAccountId)
         }
-        val netWorth = relevant
-            .flatMap { s -> ScheduleCalculator.projectOccurrences(s, now, range.end).map { it to effect(s) } }
-            .groupBy({ it.first }, { it.second })
-            .toSortedMap()
-            .values
-            .runningFold(currentNetWorth) { acc, effects -> acc + effects.sum() }
+        val occurrences = relevant.flatMap { schedule ->
+            ScheduleCalculator.forecast(schedule, now, range.end).map { it to schedule }
+        }
+        val (highest, lowest) = netWorthExtremes(
+            occurrences.map { (date, schedule) -> date to effect(schedule) }, currentNetWorth, start, range.end,
+        )
 
         return statistics(
-            items = project(relevant, start, range.end),
-            transferCount = relevant.filter { it.kind == MovementKind.TRANSFER }
-                .sumOf { ScheduleCalculator.projectOccurrences(it, start, range.end).size },
+            items = project(relevant, now, range.end).filter { it.date in range },
+            transferCount = occurrences.count { (date, schedule) ->
+                schedule.kind == MovementKind.TRANSFER && date in range
+            },
             start = start,
             end = range.end,
             currentNetWorth = currentNetWorth,
-            highestNetWorth = netWorth.max(),
-            lowestNetWorth = netWorth.min(),
+            highestNetWorth = highest,
+            lowestNetWorth = lowest,
         )
     }
 

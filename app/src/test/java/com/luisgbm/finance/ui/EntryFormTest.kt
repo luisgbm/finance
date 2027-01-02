@@ -11,6 +11,7 @@ import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.RepeatRule
 import com.luisgbm.finance.domain.model.Transaction
+import com.luisgbm.finance.domain.schedule
 import com.luisgbm.finance.ui.entry.EntryField
 import com.luisgbm.finance.ui.entry.EntryForm
 import com.luisgbm.finance.ui.reports.axisStep
@@ -66,6 +67,17 @@ class EntryFormTest {
         Account(1, "Wise", 0, currency = "USD"), Account(2, "Brazil", 0, currency = "BRL"), Account(3, "Euro", 0, currency = "EUR"),
     )
     private val foreign = valid.copy(currency = "BRL").updatedFor(accounts)
+
+    @Test
+    fun `a schedule with payments can't end before them`() {
+        val form = EntryForm.of(schedule("2024-01-01T00:00", frequency = RepeatFrequency.MONTHS, total = 12, paid = 5))
+        assertEquals(emptyMap<EntryField, String>(), form.validate())
+        assertEquals(false, form.copy(description = "New", endAfter = "6").startsOver)
+        assertEquals("Must be more than the 5 already paid", form.copy(endAfter = "5").validate()[EntryField.END_AFTER])
+        val changed = form.copy(interval = "2", endAfter = "5")
+        assertEquals(true, changed.startsOver)
+        assertEquals(emptyMap<EntryField, String>(), changed.validate())
+    }
 
     @Test
     fun `an exchange needs a rate or a final value`() {

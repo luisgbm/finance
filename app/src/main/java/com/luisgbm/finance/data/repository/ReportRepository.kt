@@ -2,7 +2,9 @@ package com.luisgbm.finance.data.repository
 
 import com.luisgbm.finance.domain.CurrencyRates
 import com.luisgbm.finance.domain.model.LedgerEntry
+import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.ScheduledTransaction
+import com.luisgbm.finance.domain.model.toEntryType
 import com.luisgbm.finance.domain.report.CashflowBucket
 import com.luisgbm.finance.domain.report.CategoryTotal
 import com.luisgbm.finance.domain.report.ChartType
@@ -13,7 +15,6 @@ import com.luisgbm.finance.domain.report.ReportKind
 import com.luisgbm.finance.domain.report.ReportOptions
 import com.luisgbm.finance.domain.report.Statistics
 import com.luisgbm.finance.domain.report.TimeBucket
-import com.luisgbm.finance.domain.report.toEntryType
 import com.luisgbm.finance.domain.report.toRange
 import com.luisgbm.finance.domain.report.toReportItem
 import java.time.Clock
@@ -58,9 +59,16 @@ class ReportRepository @Inject constructor(
         fun convert(cents: Long, currency: String): Long =
             rates.convert(cents, currency, target) ?: throw MissingRatesException()
 
-        fun convert(schedule: ScheduledTransaction): ScheduledTransaction = schedule.copy(
-            value = convert(schedule.value, schedule.currency),
-            destinationValue = schedule.destinationCurrency?.let { convert(schedule.receivedValue, it) },
+        /** [counts] tells which accounts do. Amounts in others become zero, as their rates may not be known. */
+        fun convert(schedule: ScheduledTransaction, counts: (Long?) -> Boolean): ScheduledTransaction = schedule.copy(
+            value = if (counts(schedule.accountId ?: schedule.originAccountId)) {
+                convert(schedule.value, schedule.currency)
+            } else {
+                0
+            },
+            destinationValue = schedule.destinationCurrency?.let {
+                if (counts(schedule.destinationAccountId)) convert(schedule.receivedValue, it) else 0
+            },
         )
     }
 
@@ -73,8 +81,10 @@ class ReportRepository @Inject constructor(
         }
 
         val items = if (options.forecast) {
-            val selected = schedules.schedules.first().filter { options.includes(kind, it) }.map(::convert)
-            ReportCalculator.project(selected, range.start ?: now, range.end)
+            val selected = schedules.schedules.first()
+                .filter { it.kind == MovementKind.TRANSACTION && options.includes(kind, it) }
+                .map { schedule -> convert(schedule) { true } }
+            ReportCalculator.project(selected, now, range.end)
         } else {
             entries { options.includes(kind, it) }
         }
@@ -95,10 +105,7 @@ class ReportRepository @Inject constructor(
             .sumOf { convert(it.balance, it.currency) }
         return if (options.forecast) {
             ReportCalculator.forecastStatistics(
-                // Others don't count, so their rates need not be known.
-                schedules.schedules.first().filter { schedule ->
-                    ids == null || listOf(schedule.accountId, schedule.originAccountId, schedule.destinationAccountId).any { it != null && it in ids }
-                }.map(::convert),
+                schedules.schedules.first().map { schedule -> convert(schedule) { ids == null || it in ids } },
                 range, ids, netWorth, now,
             )
         } else {

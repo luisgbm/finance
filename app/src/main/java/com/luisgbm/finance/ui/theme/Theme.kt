@@ -1,6 +1,5 @@
 package com.luisgbm.finance.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -90,7 +89,7 @@ private val DarkFinanceColors = FinanceColors(
 val LocalFinanceColors = staticCompositionLocalOf { LightFinanceColors }
 
 @Composable
-fun FinanceTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun FinanceTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalFinanceColors provides if (darkTheme) DarkFinanceColors else LightFinanceColors) {
         MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, content = content)
     }

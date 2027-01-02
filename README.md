@@ -1,151 +1,78 @@
 # Finance
 
-**Finance** is a personal money manager: track your accounts, categorize income and
-expenses, record transactions and transfers, and plan recurring scheduled transactions.
+A personal money manager for Android. It works offline, has no login, and keeps all data on your device.
 
-This is a **monorepo** containing both halves of the web application, plus an experimental
-desktop build and a native Android app:
+## Features
 
-| Path | Component | Stack |
-|---|---|---|
-| [`finance/`](./finance) | Backend — REST API | Rust · Axum · SQLx · PostgreSQL |
-| [`financejs/`](./financejs) | Frontend — Web app (SPA) | React 19 · MUI 9 · Vite |
-| [`finance-tauri/`](./finance-tauri) | Desktop app (POC) — single local `.exe` | Tauri 2 · React 19 · SQLx · SQLite · tauri-specta (type‑safe IPC) |
-| [`finance-android/`](./finance-android) | Android app — local, offline | Kotlin · Jetpack Compose · Room · SQLite · Hilt |
+- **Accounts** with an opening balance, arranged by dragging them into groups, and your net worth at the top
+- **Transactions and transfers**, which can be marked as pending until they clear
+- **Three views of each account**: cleared, pending, and a forecast of the next 30 days
+- **Scheduled transactions and transfers**, once or repeating, with a badge when payments are due
+- **Multiple currencies**, with daily exchange rates and totals in your main currency
+- **Search** by text or amount (`>5`, `<100`, `=500`, `~1000`), and filter by type
+- **Six reports**, historical or forecast: cashflow, expense and income categories compared, each over time,
+  and statistics
+- **Export and import** of everything as a single file
+- **Light and dark themes**
 
-Each subproject has its own detailed `README.md` (and the two web projects a `MIGRATION.md`). This
-root README is the shared overview and **quickstart** to get the web stack running; the desktop POC
-has its own build instructions in [`finance-tauri/README.md`](./finance-tauri/README.md).
+## Build and run
 
----
+You need:
 
-## How it works (the domain)
+- JDK 21
+- Android SDK with platform 37.0
+- A device or emulator with Android 8.0 (API 26) or later
 
-- **Accounts** — money containers (Bank, Credit Card, Wallet…). Balances are computed, not stored.
-- **Categories** — labels of type **Expense** or **Income** (Food, Salary…).
-- **Transactions** — a value + category + date in an account. Income adds to the balance, Expense subtracts.
-- **Transfers** — move money between two of your accounts (no category): subtract from origin, add to destination.
-- **Scheduled transactions** — planned, optionally recurring transactions/transfers you can "pay" when due.
+Open this folder in Android Studio and run the `app` configuration, or use the command line. For that, set
+`ANDROID_HOME`, or create `local.properties` with the path to the SDK:
 
-An account's balance is `Σ(income) − Σ(expense) − Σ(transfers out) + Σ(transfers in)`. All money is
-stored as **integer cents**. See [`finance/README.md`](./finance/README.md) and
-[`financejs/README.md`](./financejs/README.md) for the full details.
-
-```
-Browser ──HTTP/JSON──> financejs (React/Vite :3000) ──/api──> finance (Axum :8000) ──> PostgreSQL :5432
+```properties
+sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk
 ```
 
----
-
-## Prerequisites
-
-The whole stack runs in Docker — the only thing you need installed is the container engine:
-
-- **Docker Engine + Compose v2** (or Docker Desktop). *(On this machine, Docker runs inside
-  **WSL**; invoke it as `wsl docker compose …` or from a WSL shell in the project directory.)*
-
-No local Rust, Node, or PostgreSQL install is required — Compose builds and runs all three.
-
----
-
-## Quickstart
-
-One command builds everything, starts PostgreSQL, applies the schema, then starts the API and the
-web app:
+Then run Gradle through the wrapper (`.\gradlew` in PowerShell):
 
 ```bash
-cp .env.example .env        # set JWT_SECRET (Windows: copy .env.example .env)
-docker compose up --build   # WSL: wsl docker compose up --build
+./gradlew installDebug          # build and install on a connected device
+./gradlew assembleDebug         # only build: app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest     # all tests; no device needed
 ```
 
-Then open **http://localhost:3000**, register a user, and start adding categories, accounts, and
-transactions. The API is on **http://localhost:8000**.
+### Release build
 
-To stop: `Ctrl+C`, or `docker compose down` (add `-v` to also drop the database volume).
-
-### What Compose runs
-
-Three services on a private bridge network, started in dependency order
-(**db** becomes healthy → **backend** → **frontend**):
-
-```
-                        Docker host (your machine)
-
-   Browser  ->  localhost:3000      (web app UI)
-            ->  localhost:8000/api  (API calls, sent to the host port)
-
-          3000                   8000                   5432   (published ports)
-            |                      |                      |
-   =========|======================|======================|=======  network "finance"
-            v                      v                      v
-   +-----------------+    +-----------------+    +-----------------+
-   | frontend (Vite) | -> | backend (Axum)  | -> | db (postgres)   |
-   | React + HMR     |    | REST API        |    | financedb       |
-   | :3000           |    | :8000           |    | :5432 (pgdata)  |
-   +-----------------+    +-----------------+    +-----------------+
-
-   Startup order:  db (healthy)  ->  backend  ->  frontend
-
-   The browser calls the API on the published host port (localhost:8000), not the
-   internal name. Inside the network the backend reaches Postgres as "db:5432"
-   (DATABASE_URL); the database persists in the pgdata volume.
+```bash
+./gradlew assembleRelease       # app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-| Service | Image / build | Host port | Notes |
-|---|---|---|---|
-| `db` | `postgres:16` | `5432` | Creates `finance`/`financedb`; auto‑applies the schema from the mounted migration on first boot; `pg_isready` healthcheck; data persisted in the `pgdata` volume. |
-| `backend` | built from [`finance/Dockerfile`](./finance/Dockerfile) | `8000` | Multi‑stage Rust → slim Debian image; `BIND_ADDR=0.0.0.0`; connects to `db`. Waits for the DB healthcheck. |
-| `frontend` | built from [`financejs/Dockerfile`](./financejs/Dockerfile) | `3000` | Vite dev server with **hot reload** (source bind‑mounted; container keeps its own Linux `node_modules`). |
+The release APK is minified but **unsigned**, so it can't be installed as it is. To get a signed one, use
+**Build → Generate Signed App Bundle or APK** in Android Studio.
 
-### Configuration & customization
+Android only updates an app with one signed by the same key. Going from a debug build to a release build means
+uninstalling first, which **deletes the app's data**, so export it beforehand.
 
-Compose reads `./.env` (copy it from [`.env.example`](./.env.example)). All values have safe
-defaults:
+### Dependencies
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `JWT_SECRET` | `dev-secret-change-me` | Backend JWT signing secret — **change it** for anything but local dev. |
-| `DB_PORT` / `BACKEND_PORT` / `FRONTEND_PORT` | `5432` / `8000` / `3000` | Host ports. Override if any are already in use, e.g. `5433` / `8001` / `3001` (then update `API_BASE_URL` to match). |
-| `API_BASE_URL` | `http://localhost:8000/api` | Browser‑facing API URL — must match `BACKEND_PORT`. |
+Versions are in `gradle/libs.versions.toml`. The Compose BOM is held at `2026.09.00` because later versions
+need SDK platform 37.1.
 
-On the **first** boot the database is created **empty** (schema only) — register a user via the app
-or the API. Your data then lives in the `pgdata` volume and persists across `docker compose up` /
-`down`, so you only register once (it is cleared only by `docker compose down -v`). The first build
-compiles the Rust release binary and installs npm packages, so it takes a few minutes; later runs are
-cached, and code changes hot‑reload (frontend) or rebuild with `docker compose up --build` (backend).
+## Your data
 
-> **WSL note:** with Docker running inside WSL (not Docker Desktop), the WSL VM — and therefore the
-> containers — stops when WSL goes idle. Keep a WSL shell/`docker compose up` running, or rely on the
-> services' `restart: unless-stopped` policy to bring them back when the daemon restarts.
->
-> **Port note:** make sure nothing else on the host is already using `3000`, `8000`, or `5432`
-> (a previously‑running local Postgres or dev server, for example) before starting the stack; if so,
-> override the `*_PORT` values above (and `API_BASE_URL`).
+- **Settings → Export data** saves everything to a file, which is **not encrypted**.
+- **Settings → Import data** replaces everything in the app with a file's contents, after asking.
+- Cloud backup is off. Uninstalling the app deletes its data, so export it first.
+- Exchange rates come from [Frankfurter](https://frankfurter.dev), which is only told which currencies you use.
+  With a single currency nothing is ever sent.
 
----
+## Technology
 
-## Repository layout
-
-```
-.
-├── finance/             # Rust/Axum REST API   (own README.md + MIGRATION.md + Dockerfile)
-├── financejs/           # React/Vite web app   (own README.md + MIGRATION.md + Dockerfile)
-├── finance-tauri/       # Tauri desktop POC    (own README.md; single-exe, embedded SQLite)
-├── finance-android/     # Android app          (own README.md; on-device SQLite)
-├── docker-compose.yml   # full dev stack: db + backend + frontend
-├── .env.example         # compose configuration template (copy to .env)
-└── README.md            # you are here (shared overview + quickstart)
-```
-
-History for both subprojects is preserved under their respective directories
-(e.g. `git log -- finance/`, `git log -- financejs/`).
-
----
+Kotlin, Jetpack Compose with Material 3, Room on SQLite, Hilt, Navigation Compose and DataStore.
 
 ## Documentation
 
-- Backend details & API: [`finance/README.md`](./finance/README.md)
-- Frontend details & usage: [`financejs/README.md`](./financejs/README.md)
-- Desktop app (Tauri POC): [`finance-tauri/README.md`](./finance-tauri/README.md)
-- Android app: [`finance-android/README.md`](./finance-android/README.md)
-- Migration reports: [`finance/MIGRATION.md`](./finance/MIGRATION.md), [`financejs/MIGRATION.md`](./financejs/MIGRATION.md)
+- [Architecture](docs/architecture.md): layers, database, navigation, and how to change the schema
+- [Business logic](docs/business-logic.md): balances, schedules, currencies and reports
+
+## History
+
+This repository used to contain a web app (Rust and React) and a desktop prototype (Tauri). The last commit
+with them is `6ff3f2b`. Import still accepts the desktop app's database.

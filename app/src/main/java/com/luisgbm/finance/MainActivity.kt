@@ -13,7 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.luisgbm.finance.data.repository.ThemeRepository
+import com.luisgbm.finance.data.repository.SettingsRepository
 import com.luisgbm.finance.domain.ThemeMode
 import com.luisgbm.finance.ui.navigation.FinanceApp
 import com.luisgbm.finance.ui.theme.FinanceTheme
@@ -25,9 +25,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
-class MainViewModel @Inject constructor(themes: ThemeRepository) : ViewModel() {
+class MainViewModel @Inject constructor(settings: SettingsRepository) : ViewModel() {
     /** Null until loaded. */
-    val theme: StateFlow<ThemeMode?> = themes.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val theme: StateFlow<ThemeMode?> = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
 @AndroidEntryPoint

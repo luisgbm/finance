@@ -152,7 +152,7 @@ fun AmountLabel(
     style: TextStyle = MaterialTheme.typography.labelLarge,
     padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 ) {
-    Surface(shape = CircleShape) { Text(text, style = style, maxLines = 1, modifier = Modifier.padding(padding)) }
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.background) { Text(text, style = style, maxLines = 1, modifier = Modifier.padding(padding)) }
 }
 
 /** Scrolling list content, centered at a readable width on large screens. */

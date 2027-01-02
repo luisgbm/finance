@@ -7,8 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.luisgbm.finance.data.local.DatabaseContents
 import com.luisgbm.finance.data.local.InvalidBackupException
 import com.luisgbm.finance.data.repository.BackupRepository
-import com.luisgbm.finance.data.repository.ThemeRepository
+import com.luisgbm.finance.data.repository.SettingsRepository
 import com.luisgbm.finance.domain.ThemeMode
+import com.luisgbm.finance.domain.UpcomingPeriod
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import java.time.Clock
@@ -36,21 +37,29 @@ sealed interface BackupState {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val backups: BackupRepository,
-    private val themes: ThemeRepository,
+    private val settings: SettingsRepository,
     private val clock: Clock,
 ) : ViewModel() {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
 
     /** Null until loaded. */
-    val theme: StateFlow<ThemeMode?> = themes.theme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val theme: StateFlow<ThemeMode?> = settings.theme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun setTheme(theme: ThemeMode) {
+    /** Null until loaded. */
+    val upcomingPeriod: StateFlow<UpcomingPeriod?> =
+        settings.upcomingPeriod.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setTheme(theme: ThemeMode) = change { setTheme(theme) }
+
+    fun setUpcomingPeriod(period: UpcomingPeriod) = change { setUpcomingPeriod(period) }
+
+    private fun change(action: suspend SettingsRepository.() -> Unit) {
         viewModelScope.launch {
             try {
-                themes.set(theme)
+                settings.action()
             } catch (e: IOException) {
-                Log.e("Finance", "Could not save the theme", e)
+                Log.e("Finance", "Could not save a setting", e)
             }
         }
     }

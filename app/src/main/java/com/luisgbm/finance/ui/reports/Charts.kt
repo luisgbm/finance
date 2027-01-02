@@ -221,7 +221,7 @@ private fun percentOf(value: Long, total: Long): String =
 @Composable
 fun CategoryPieChart(totals: List<CategoryTotal>, currency: String) {
     val colors = LocalFinanceColors.current
-    val surface = MaterialTheme.colorScheme.surface
+    val background = MaterialTheme.colorScheme.background
     val sum = totals.sumOf { it.value }
     // Color by category id rather than rank, so categories tend to keep their color between periods.
     val named = totals.take(colors.series.size)
@@ -243,12 +243,12 @@ fun CategoryPieChart(totals: List<CategoryTotal>, currency: String) {
                 drawArc(color, start, sweep, false, inset, arcSize, style = Stroke(stroke))
                 start += sweep
             }
-            // Gaps between slices, in the surface color.
+            // Gaps between slices, in the background color.
             if (slices.count { it.second > 0 } > 1) {
                 var angle = 0f
                 slices.filter { it.second > 0 }.forEach { (_, value) ->
                     rotate(angle) {
-                        drawLine(surface, Offset(center.x, 0f), Offset(center.x, stroke), 2.dp.toPx())
+                        drawLine(background, Offset(center.x, 0f), Offset(center.x, stroke), 2.dp.toPx())
                     }
                     angle += 360f * value / sum
                 }

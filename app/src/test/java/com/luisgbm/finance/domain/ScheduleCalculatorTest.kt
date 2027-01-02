@@ -39,7 +39,7 @@ class ScheduleCalculatorTest {
     fun `the expense forecast covers what is unpaid within 30 days, without income or transfers`() {
         val now = dt("2024-06-15T12:00")
         fun expenses(vararg schedules: ScheduledTransaction, rates: CurrencyRates = CurrencyRates()) =
-            ScheduleCalculator.expenseForecast(schedules.toList(), rates, now)
+            ScheduleCalculator.expenseForecast(schedules.toList(), rates, now, UpcomingPeriod.DAYS_30)
         val dollars = arrayOf(
             schedule("2024-05-10T00:00", 100, frequency = RepeatFrequency.MONTHS),
             schedule("2024-07-15T23:59", 1_000, CategoryType.INCOME),
@@ -52,6 +52,17 @@ class ScheduleCalculatorTest {
         assertEquals(Money(500, "BRL"), expenses(reais))
         assertEquals(null, expenses(*dollars, reais))
         assertEquals(Money(400, "USD"), expenses(*dollars, reais, rates = CurrencyRates("USD", mapOf("BRL" to 5.0))))
+    }
+
+    @Test
+    fun `the expense forecast follows the chosen period`() {
+        val monthly = listOf(schedule("2024-07-01T00:00", 100, frequency = RepeatFrequency.MONTHS))
+        assertEquals(
+            listOf(1, 2, 3, 6, 12).map { Money(it * 100L, "USD") },
+            UpcomingPeriod.entries.map {
+                ScheduleCalculator.expenseForecast(monthly, CurrencyRates(), dt("2024-06-15T12:00"), it)
+            },
+        )
     }
 
     @Test

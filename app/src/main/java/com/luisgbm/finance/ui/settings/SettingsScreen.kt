@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.ImportExport
@@ -37,6 +38,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luisgbm.finance.data.local.DatabaseContents
 import com.luisgbm.finance.domain.ThemeMode
+import com.luisgbm.finance.domain.UpcomingPeriod
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.MessageDialog
 import com.luisgbm.finance.ui.components.NavigationRow
@@ -62,13 +64,26 @@ fun SettingsScreen(
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     var choosingTheme by rememberSaveable { mutableStateOf(false) }
     if (choosingTheme) {
-        ThemeDialog(
-            theme,
+        ChoiceDialog(
+            "Theme", ThemeMode.entries, theme, ThemeMode::label,
             onSelect = {
                 choosingTheme = false
                 viewModel.setTheme(it)
             },
             onDismiss = { choosingTheme = false },
+        )
+    }
+
+    val upcomingPeriod by viewModel.upcomingPeriod.collectAsStateWithLifecycle()
+    var choosingPeriod by rememberSaveable { mutableStateOf(false) }
+    if (choosingPeriod) {
+        ChoiceDialog(
+            "Upcoming expenses", UpcomingPeriod.entries, upcomingPeriod, UpcomingPeriod::label,
+            onSelect = {
+                choosingPeriod = false
+                viewModel.setUpcomingPeriod(it)
+            },
+            onDismiss = { choosingPeriod = false },
         )
     }
 
@@ -82,6 +97,14 @@ fun SettingsScreen(
                     onClick = { choosingTheme = true },
                     subtitle = theme?.label.orEmpty(),
                     icon = Icons.Filled.DarkMode,
+                )
+            }
+            item {
+                NavigationRow(
+                    "Upcoming expenses",
+                    onClick = { choosingPeriod = true },
+                    subtitle = upcomingPeriod?.let { "Next ${it.label}, in the Scheduled transactions header" }.orEmpty(),
+                    icon = Icons.Filled.Event,
                 )
             }
             item {
@@ -108,22 +131,29 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ThemeDialog(selected: ThemeMode?, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
+private fun <T> ChoiceDialog(
+    title: String,
+    options: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Theme") },
+        title = { Text(title) },
         text = {
             Column(Modifier.selectableGroup()) {
-                ThemeMode.entries.forEach { mode ->
+                options.forEach { option ->
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .selectable(mode == selected, role = Role.RadioButton) { onSelect(mode) }
+                            .selectable(option == selected, role = Role.RadioButton) { onSelect(option) }
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = mode == selected, onClick = null)
-                        Text(mode.label, Modifier.padding(start = 16.dp))
+                        RadioButton(selected = option == selected, onClick = null)
+                        Text(label(option), Modifier.padding(start = 16.dp))
                     }
                 }
             }

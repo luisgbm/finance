@@ -6,7 +6,7 @@ import com.luisgbm.finance.domain.model.ScheduledTransaction
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** How far ahead the Forecast view of an account and the Schedule tab look. */
+/** How far ahead the Forecast view of an account looks. */
 const val FORECAST_DAYS = 30L
 
 /** The end of the last of the next [FORECAST_DAYS] days. */
@@ -58,13 +58,18 @@ object ScheduleCalculator {
         projectOccurrences(schedule, LocalDateTime.MIN, end).map { maxOf(it, now) }
 
     /**
-     * What the expenses scheduled for the next [FORECAST_DAYS] days add up to, overdue ones included. Null if an
-     * exchange rate is missing.
+     * What the expenses scheduled for [period] add up to, overdue ones included. Null if an exchange rate is
+     * missing.
      */
-    fun expenseForecast(schedules: List<ScheduledTransaction>, rates: CurrencyRates, now: LocalDateTime): Money? =
+    fun expenseForecast(
+        schedules: List<ScheduledTransaction>,
+        rates: CurrencyRates,
+        now: LocalDateTime,
+        period: UpcomingPeriod,
+    ): Money? =
         rates.total(
             schedules.filter { it.categoryType == CategoryType.EXPENSE }.mapNotNull { schedule ->
-                val count = projectOccurrences(schedule, LocalDateTime.MIN, forecastEnd(now)).size
+                val count = projectOccurrences(schedule, LocalDateTime.MIN, period.end(now)).size
                 Money(count * schedule.value, schedule.currency).takeIf { count > 0 }
             },
         )

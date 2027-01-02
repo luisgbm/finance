@@ -14,11 +14,12 @@ import com.luisgbm.finance.data.local.InvalidBackupException
 import com.luisgbm.finance.data.repository.AccountRepository
 import com.luisgbm.finance.data.repository.BackupRepository
 import com.luisgbm.finance.data.repository.CategoryRepository
+import com.luisgbm.finance.data.repository.CollapsedGroupsRepository
 import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ReportOptionsRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
-import com.luisgbm.finance.data.repository.ThemeRepository
+import com.luisgbm.finance.data.repository.SettingsRepository
 import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.ThemeMode
 import com.luisgbm.finance.domain.dt
@@ -51,7 +52,8 @@ class BackupTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var database: FinanceDatabase
     private lateinit var options: ReportOptionsRepository
-    private lateinit var themes: ThemeRepository
+    private lateinit var settings: SettingsRepository
+    private lateinit var collapsedGroups: CollapsedGroupsRepository
     private lateinit var backups: BackupRepository
     private lateinit var accounts: AccountRepository
     private lateinit var ledger: LedgerRepository
@@ -65,8 +67,9 @@ class BackupTest {
             .addCallback(FinanceDatabase.INITIAL_DATA).build()
         val dataStore = PreferenceDataStoreFactory.create { File(folder.root, "options.preferences_pb") }
         options = ReportOptionsRepository(dataStore)
-        themes = ThemeRepository(dataStore)
-        backups = BackupRepository(context, database, options)
+        settings = SettingsRepository(dataStore)
+        collapsedGroups = CollapsedGroupsRepository(dataStore)
+        backups = BackupRepository(context, database, options, collapsedGroups)
         accounts = accountsIn(database)
         ledger = LedgerRepository(database, database.ledgerDao())
         schedules = ScheduleRepository(database, database.scheduledTransactionDao(), ledger)
@@ -134,12 +137,15 @@ class BackupTest {
         accounts.accounts.first().forEach { accounts.delete(it.id) }
         val other = accounts.create("Created later")
         options.update(ReportKind.CASHFLOW) { it.copy(selectedIds = setOf(other)) }
-        themes.set(ThemeMode.DARK)
+        settings.setTheme(ThemeMode.DARK)
+        collapsedGroups.toggle(1)
+        assertEquals(setOf(1L), collapsedGroups.collapsed.first())
         import()
 
         assertEquals(original, contents())
         assertEquals("selections of replaced accounts are forgotten", ReportOptions(), options.options(ReportKind.CASHFLOW).first())
-        assertEquals("the theme is kept", ThemeMode.DARK, themes.theme.first())
+        assertEquals("collapsed groups are forgotten", emptySet<Long>(), collapsedGroups.collapsed.first())
+        assertEquals("the theme is kept", ThemeMode.DARK, settings.theme.first())
         val account = original.accounts.first().id
         val newId = ledger.create(
             EntryDraft(1, "", dt("2024-03-01T00:00:00"), Movement.Transaction(account, original.categories.first().id)),

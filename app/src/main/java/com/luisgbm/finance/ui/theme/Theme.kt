@@ -9,6 +9,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+// Cards are in the surface color, which sets them slightly apart from the background.
+
 private val LightColors = lightColorScheme(
     primary = Color(0xFF3F51B5),
     onPrimary = Color.White,
@@ -20,7 +22,7 @@ private val LightColors = lightColorScheme(
     onSecondaryContainer = Color(0xFF00105C),
     error = Color(0xFFBA1A1A),
     background = Color.White,
-    surface = Color.White,
+    surface = Color(0xFFF3F3FA),
 )
 
 private val DarkColors = darkColorScheme(
@@ -33,7 +35,7 @@ private val DarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF293CA0),
     onSecondaryContainer = Color(0xFFDEE0FF),
     background = Color(0xFF191919),
-    surface = Color(0xFF191919),
+    surface = Color(0xFF272729),
 )
 
 /** Colors with a financial or chart meaning, which Material's color scheme has no slots for. */

@@ -58,7 +58,8 @@ and the "Today" heading right while the app stays open.
 | `AccountLedger.kt` | The Cleared, Pending and Forecast views of an account |
 | `EntryFilter.kt` | Search and type filter |
 | `ThemeMode.kt` | Dark, light or system theme |
-| `ScheduleCalculator.kt` | Dates of repeating schedules, and the expenses of the next 30 days |
+| `UpcomingPeriod.kt` | How far ahead the Schedule tab's title looks |
+| `ScheduleCalculator.kt` | Dates of repeating schedules, and the total of upcoming expenses |
 | `report/DateRanges.kt` | Turns periods into date ranges and ranges into chart buckets |
 | `report/ReportCalculator.kt` | Aggregations behind every report |
 | `report/ReportOptions.kt` | Report kinds and their options |
@@ -76,7 +77,8 @@ and the "Today" heading right while the app stays open.
 | `ScheduleRepository` | Schedules, and paying or skipping them |
 | `ReportRepository` | Loads what a report needs, converts it to one currency and runs the calculation |
 | `ReportOptionsRepository` | Each report's last options, as JSON in DataStore |
-| `ThemeRepository` | The chosen theme, in the same DataStore |
+| `SettingsRepository` | The chosen theme and period of upcoming expenses, in the same DataStore |
+| `CollapsedGroupsRepository` | Which groups are collapsed on the home screen, in the same DataStore |
 | `BackupRepository` | Export and import |
 
 ### Database
@@ -132,8 +134,9 @@ chose. Copying the live database could miss recent changes, which SQLite keeps i
 2. After the user confirms, `BackupDao.replaceAll` swaps the contents in one transaction. If a constraint
    fails, nothing changes.
 
-Import then clears the saved report options, which refer to ids that were replaced, and restarts navigation
-so that no open screen can save over an unrelated entry. The theme is kept.
+Import then clears the saved report options and collapsed groups, which refer to ids that were replaced, and restarts navigation
+so that no open screen can save over an unrelated entry. The theme and the
+period of upcoming expenses are kept.
 
 `app/src/test/resources/desktop-schema.sql` is the desktop app's schema, kept to test that its files
 can still be imported.
@@ -159,7 +162,7 @@ classes in `Routes.kt`.
 | Home | Accounts, account form, group form, an account's entries, entry form |
 | Schedule | Schedules, schedule form, pay form |
 | Reports | Report list, options, account or category selection, result |
-| Settings | Categories, category form, currencies, add currency, theme, export, import |
+| Settings | Categories, category form, currencies, add currency, theme, upcoming expenses, export, import |
 
 ### Forms
 

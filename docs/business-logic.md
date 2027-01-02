@@ -84,7 +84,8 @@ of times.
   31 January falls on the last day of February and returns to 31 March.
 - It is **due** when its next date and time have passed. The Schedule tab shows how many are due.
 - Nothing is recorded automatically. The user has to pay or skip each occurrence.
-- The Schedule tab's title shows the scheduled **expenses of the next 30 days**, overdue ones included. Income and
+- The Schedule tab's title shows the scheduled **expenses of the next 30 days**, overdue ones included. Settings can
+  change that to 60, 90 or 180 days or 1 year; the Forecast view of accounts stays at 30 days. Income and
   transfers don't count, and a search doesn't change it. It is in the currency of those schedules if they share
   one, otherwise in the main currency.
 
@@ -200,7 +201,7 @@ Rules for all of them:
 
 `data/repository/BackupRepository.kt`, `data/local/BackupFileReader.kt`
 
-- An export is a complete SQLite database, without the saved report options and theme. It is **not encrypted**.
+- An export is a complete SQLite database, without the saved report options, collapsed groups and settings. It is **not encrypted**.
 - Import **replaces everything**. It shows what the file contains and asks first.
 - It is all or nothing: if any row is unusable, nothing changes.
 - Files from older versions are accepted, and those from newer versions are refused.

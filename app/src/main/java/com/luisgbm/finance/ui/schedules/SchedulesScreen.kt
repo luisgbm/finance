@@ -45,11 +45,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.luisgbm.finance.data.repository.CurrencyRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
+import com.luisgbm.finance.data.repository.SettingsRepository
 import com.luisgbm.finance.domain.EntryFilter
-import com.luisgbm.finance.domain.FORECAST_DAYS
 import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.ScheduleCalculator
 import com.luisgbm.finance.domain.TimeTicker
+import com.luisgbm.finance.domain.UpcomingPeriod
 import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.MovementKind
@@ -84,7 +85,8 @@ data class ScheduleList(
     /** The schedules matching [filter], grouped by due day, soonest first. */
     val groups: List<ScheduleGroup>,
     val filter: EntryFilter,
-    /** All expenses of the next days, matching or not. Null if an exchange rate is missing. */
+    val period: UpcomingPeriod,
+    /** All expenses of [period], matching or not. Null if an exchange rate is missing. */
     val upcomingExpenses: Money?,
 )
 
@@ -93,17 +95,20 @@ class SchedulesViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val repository: ScheduleRepository,
     currencies: CurrencyRepository,
+    settings: SettingsRepository,
     ticker: TimeTicker,
 ) : ViewModel() {
     val filter: StateFlow<EntryFilter> = savedStateHandle.getStateFlow(FILTER, EntryFilter())
 
     /** Null until loaded. */
     val list: StateFlow<ScheduleList?> =
-        combine(repository.schedules, ticker.now, filter, currencies.rates) { schedules, now, filter, rates ->
+        combine(
+            repository.schedules, ticker.now, filter, currencies.rates, settings.upcomingPeriod,
+        ) { schedules, now, filter, rates, period ->
             val groups = schedules.filter(filter::matches).groupBy { it.nextDate.toLocalDate() }.map { (date, group) ->
                 ScheduleGroup(date, date == now.toLocalDate(), group.map { ScheduleItem(it, it.nextDate <= now) })
             }
-            ScheduleList(groups, filter, ScheduleCalculator.expenseForecast(schedules, rates, now))
+            ScheduleList(groups, filter, period, ScheduleCalculator.expenseForecast(schedules, rates, now, period))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setFilter(filter: EntryFilter) {
@@ -141,10 +146,10 @@ fun SchedulesScreen(
     FinanceScaffold(
         title = "Scheduled transactions",
         subtitle = {
+            // Empty instead of missing until loaded, so that the title doesn't move.
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                Text("Next $FORECAST_DAYS days", style = MaterialTheme.typography.labelMedium)
+                Text(list?.let { "Next ${it.period.label}" }.orEmpty(), style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.width(8.dp))
-                // Never missing, so that the title doesn't move once the amount is known.
                 AmountLabel(
                     list?.let { it.upcomingExpenses?.let(::formatMoney) ?: UNKNOWN_AMOUNT }.orEmpty(),
                     style = MaterialTheme.typography.labelMedium,

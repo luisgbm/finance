@@ -57,6 +57,7 @@ import com.luisgbm.finance.data.repository.LedgerRepository
 import com.luisgbm.finance.data.repository.ScheduleRepository
 import com.luisgbm.finance.di.NetworkModule
 import com.luisgbm.finance.di.StorageModule
+import com.luisgbm.finance.domain.AccountArrangement
 import com.luisgbm.finance.domain.Money
 import com.luisgbm.finance.domain.dt
 import com.luisgbm.finance.domain.model.CategoryType
@@ -884,6 +885,34 @@ class FinanceAppTest {
     }
 
     @Test
+    fun `tapping a group's header collapses and expands it`() {
+        seed()
+        runBlocking {
+            accounts.createGroup("Bank")
+            val sections = accounts.arrangement.first().sections
+            val (moved, left) = sections[0].accounts.partition { it.name != "Credit Card" }
+            accounts.arrange(AccountArrangement(listOf(sections[0].copy(accounts = left), sections[1].copy(accounts = moved))))
+        }
+        fun waitUntilGone(text: String) =
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+        waitFor("Bank")
+        waitFor("Savings")
+        screenshot("group-expanded")
+        tap("Bank")
+        waitUntilGone("Savings")
+        compose.onNodeWithText("Credit Card").assertIsDisplayed()
+        screenshot("group-collapsed")
+
+        compose.activityRule.scenario.recreate()
+        waitFor("Bank")
+        waitUntilGone("Savings")
+        tap("Bank")
+        waitFor("Savings")
+        tap("Savings")
+        waitFor("This Month")
+    }
+
+    @Test
     fun `deleting the last account ends editing`() {
         runBlocking { accounts.create("Old") }
         waitFor("Old")
@@ -918,6 +947,25 @@ class FinanceAppTest {
     }
 
     @Test
+    fun `the period in the schedule title can be chosen in settings`() {
+        seed()
+        tap("Schedule")
+        waitFor("Next 30 days")
+        tap("Settings")
+        tap("Upcoming expenses")
+        waitFor("180 days")
+        screenshot("upcoming-period")
+        tap("90 days")
+        waitFor("Next 90 days", substring = true)
+        screenshot("settings-period")
+        tap("Schedule")
+        waitFor("Next 90 days")
+        // Rent in June, which is overdue, July, August and September.
+        waitFor("$6,000.00")
+        screenshot("schedules-90")
+    }
+
+    @Test
     fun `the theme can be chosen in settings`() {
         tap("Settings")
         waitFor("System settings")
@@ -946,6 +994,10 @@ class FinanceAppTest {
     fun `dark theme`() {
         seed()
         waitFor("Checking")
+        screenshot("dark-accounts")
+        tap("Checking")
+        waitFor("This Month")
+        screenshot("dark-ledger")
         tap("Schedule")
         waitFor("Due")
         screenshot("dark-schedules")

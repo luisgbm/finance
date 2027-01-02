@@ -26,6 +26,7 @@ class BackupRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: FinanceDatabase,
     private val reportOptions: ReportOptionsRepository,
+    private val collapsedGroups: CollapsedGroupsRepository,
 ) {
     /** Writes a complete SQLite database to [target], replacing what it held. */
     suspend fun export(target: Uri) = withTempFile { file ->
@@ -56,8 +57,9 @@ class BackupRepository @Inject constructor(
         } catch (e: SQLiteConstraintException) {
             throw InvalidBackupException(BackupFileReader.DAMAGED, e)
         }
-        // Saved selections refer to the ids of the accounts and categories that were just replaced.
+        // These refer to the ids of the accounts, categories and groups that were just replaced.
         reportOptions.clear()
+        collapsedGroups.clear()
     }
 
     /** Checks the start of the file first, so that picking a huge video by mistake doesn't copy it. */

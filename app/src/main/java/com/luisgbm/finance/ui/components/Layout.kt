@@ -63,6 +63,9 @@ import com.luisgbm.finance.ui.theme.LocalFinanceColors
 
 private val ContentWidth = 600.dp
 
+/** Between cards, and between them and the edges of the screen. */
+val CardSpacing = 16.dp
+
 /** Shown for a total that needs an exchange rate which has never been looked up. */
 const val UNKNOWN_AMOUNT = "—"
 
@@ -160,7 +163,7 @@ fun AmountLabel(
 fun ScreenList(
     padding: PaddingValues,
     modifier: Modifier = Modifier,
-    spacing: Dp = 12.dp,
+    spacing: Dp = CardSpacing,
     state: LazyListState = rememberLazyListState(),
     extraPadding: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
@@ -169,7 +172,7 @@ fun ScreenList(
         LazyColumn(
             modifier = modifier.widthIn(max = ContentWidth).fillMaxSize(),
             state = state,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp + extraPadding),
+            contentPadding = PaddingValues(horizontal = CardSpacing, vertical = CardSpacing + extraPadding),
             verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )

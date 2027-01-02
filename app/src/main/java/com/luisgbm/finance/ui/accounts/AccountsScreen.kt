@@ -150,7 +150,7 @@ fun AccountsScreen(
             )
             // Waiting avoids showing collapsed groups open at first.
             collapsed == null -> Unit
-            else -> ScreenList(padding, spacing = 8.dp) {
+            else -> ScreenList(padding) {
                 if (current.isEmpty) item { EmptyMessage("No accounts yet. Tap + to add your first one.") }
                 val visible = current.sections.filter { it.group != null || it.accounts.isNotEmpty() }
                 items(visible, key = { it.group?.id ?: "ungrouped" }) { section ->

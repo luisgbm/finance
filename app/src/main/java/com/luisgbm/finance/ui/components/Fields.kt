@@ -49,8 +49,13 @@ import java.util.Locale
 private val DATE_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.US)
 private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.US)
 
+private val HEADING_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
 fun LocalDateTime.display(): String = format(DATE_TIME_FORMAT)
 fun LocalDate.display(): String = format(DATE_FORMAT)
+
+/** For example `Jan 3, 2027`. */
+fun LocalDate.displayAsHeading(): String = format(HEADING_FORMAT)
 
 @Composable
 fun FormTextField(

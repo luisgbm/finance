@@ -66,7 +66,7 @@ import com.luisgbm.finance.ui.components.SearchBackHandler
 import com.luisgbm.finance.ui.components.SearchHelp
 import com.luisgbm.finance.ui.components.SectionTitle
 import com.luisgbm.finance.ui.components.UNKNOWN_AMOUNT
-import com.luisgbm.finance.ui.components.display
+import com.luisgbm.finance.ui.components.displayAsHeading
 import com.luisgbm.finance.ui.theme.LocalFinanceColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -197,7 +197,7 @@ private fun LazyListScope.schedules(
         }
     }
     list.groups.forEach { group ->
-        item(key = group.date.toString()) { SectionTitle(if (group.isToday) "Today" else group.date.display()) }
+        item(key = group.date.toString()) { SectionTitle(if (group.isToday) "Today" else group.date.displayAsHeading()) }
         items(group.items, key = { it.schedule.id }) { item ->
             ScheduleCard(
                 item,

@@ -1,6 +1,7 @@
 package com.luisgbm.finance.ui.reports
 
 import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import com.luisgbm.finance.domain.report.Period
 import com.luisgbm.finance.domain.report.ReportKind
 import com.luisgbm.finance.domain.report.ReportOptions
 import com.luisgbm.finance.domain.report.Statistics
+import com.luisgbm.finance.ui.components.CardSpacing
 import com.luisgbm.finance.ui.components.EmptyMessage
 import com.luisgbm.finance.ui.components.FinanceScaffold
 import com.luisgbm.finance.ui.components.ScreenList
@@ -124,7 +126,8 @@ private fun ReportContent(
     val currency = state.report.currency
     val typeColor = if (type == CategoryType.INCOME) colors.incomeMark else colors.expenseMark
     val typeLabel = if (type == CategoryType.INCOME) "Incomes" else "Expenses"
-    ScreenList(padding) {
+    // Closer together than cards, as most of it is the rows of a table.
+    ScreenList(padding, spacing = 12.dp) {
         item {
             Text(
                 state.subtitle + if (state.report.isConverted) {
@@ -200,7 +203,7 @@ private fun TableRow(cells: List<String>, header: Boolean = false) {
 @Composable
 private fun StatisticsCards(statistics: Statistics, currency: String) {
     val colors = LocalFinanceColors.current
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(CardSpacing)) {
         AveragesCard("Expenses", statistics.expenses, colors.expenseText, currency)
         AveragesCard("Incomes", statistics.incomes, colors.incomeText, currency)
         TopCategoriesCard("Top 5 Expense categories", statistics.topExpenseCategories, colors.expenseText, currency)
@@ -249,7 +252,7 @@ private fun NetWorthRow(label: String, value: Long, currency: String) =
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
             content()

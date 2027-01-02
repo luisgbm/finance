@@ -264,6 +264,7 @@ class FinanceAppTest {
         // Overdue and July rent.
         waitFor("$3,000.00")
         compose.onNodeWithText("Next 30 days").assertIsDisplayed()
+        compose.onNodeWithText("Jun 6, 2024").assertIsDisplayed()
         screenshot("schedules")
         compose.onNodeWithText("Payment: 1 of 12", substring = true).assertExists()
         compose.onAllNodesWithText("$1,500.00").onFirst().performClick()

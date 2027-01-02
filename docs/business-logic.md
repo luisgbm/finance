@@ -84,9 +84,9 @@ of times.
   31 January falls on the last day of February and returns to 31 March.
 - It is **due** when its next date and time have passed. The Schedule tab shows how many are due.
 - Nothing is recorded automatically. The user has to pay or skip each occurrence.
-- The Schedule tab's title shows what the **next 30 days** add up to: scheduled income minus expenses, overdue
-  occurrences included. Transfers don't count, and a search doesn't change it. It is in the currency of those
-  schedules if they share one, otherwise in the main currency.
+- The Schedule tab's title shows the scheduled **expenses of the next 30 days**, overdue ones included. Income and
+  transfers don't count, and a search doesn't change it. It is in the currency of those schedules if they share
+  one, otherwise in the main currency.
 
 **Paying** opens a form filled in from the schedule, where anything except the kind (transaction or transfer)
 can be changed. Saving does two things in one database transaction:

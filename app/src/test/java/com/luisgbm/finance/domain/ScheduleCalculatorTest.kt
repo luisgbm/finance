@@ -36,22 +36,22 @@ class ScheduleCalculatorTest {
     }
 
     @Test
-    fun `the net forecast covers what is unpaid within 30 days, without transfers`() {
+    fun `the expense forecast covers what is unpaid within 30 days, without income or transfers`() {
         val now = dt("2024-06-15T12:00")
-        fun net(vararg schedules: ScheduledTransaction, rates: CurrencyRates = CurrencyRates()) =
-            ScheduleCalculator.netForecast(schedules.toList(), rates, now)
+        fun expenses(vararg schedules: ScheduledTransaction, rates: CurrencyRates = CurrencyRates()) =
+            ScheduleCalculator.expenseForecast(schedules.toList(), rates, now)
         val dollars = arrayOf(
             schedule("2024-05-10T00:00", 100, frequency = RepeatFrequency.MONTHS),
             schedule("2024-07-15T23:59", 1_000, CategoryType.INCOME),
             schedule("2024-07-16T00:00", 7_777),
             schedule("2024-06-20T00:00", 5_000, transferTo = 2),
         )
-        assertEquals("May, June and July are unpaid", Money(700, "USD"), net(*dollars))
-        assertEquals(Money(0, "USD"), net())
+        assertEquals("May, June and July are unpaid", Money(300, "USD"), expenses(*dollars))
+        assertEquals(Money(0, "USD"), expenses())
         val reais = schedule("2024-06-20T00:00", 500).copy(currency = "BRL")
-        assertEquals(Money(-500, "BRL"), net(reais))
-        assertEquals(null, net(*dollars, reais))
-        assertEquals(Money(600, "USD"), net(*dollars, reais, rates = CurrencyRates("USD", mapOf("BRL" to 5.0))))
+        assertEquals(Money(500, "BRL"), expenses(reais))
+        assertEquals(null, expenses(*dollars, reais))
+        assertEquals(Money(400, "USD"), expenses(*dollars, reais, rates = CurrencyRates("USD", mapOf("BRL" to 5.0))))
     }
 
     @Test

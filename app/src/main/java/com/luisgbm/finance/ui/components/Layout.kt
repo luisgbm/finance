@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +78,7 @@ fun FinanceScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
     overline: String? = null,
-    subtitle: String? = null,
+    subtitle: @Composable (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     tabs: List<TabSpec> = emptyList(),
     selectedTab: Int = 0,
@@ -94,14 +97,7 @@ fun FinanceScaffold(
                         Column {
                             if (overline != null) Text(overline, style = MaterialTheme.typography.labelMedium)
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (subtitle != null) {
-                                Text(
-                                    subtitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            subtitle?.invoke()
                         }
                     },
                     navigationIcon = {
@@ -147,6 +143,16 @@ fun FinanceScaffold(
         },
         content = content,
     )
+}
+
+/** An amount that stands out from the top bar. */
+@Composable
+fun AmountLabel(
+    text: String,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+    padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+) {
+    Surface(shape = CircleShape) { Text(text, style = style, maxLines = 1, modifier = Modifier.padding(padding)) }
 }
 
 /** Scrolling list content, centered at a readable width on large screens. */

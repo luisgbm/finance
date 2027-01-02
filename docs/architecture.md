@@ -58,7 +58,7 @@ and the "Today" heading right while the app stays open.
 | `AccountLedger.kt` | The Cleared, Pending and Forecast views of an account |
 | `EntryFilter.kt` | Search and type filter |
 | `ThemeMode.kt` | Dark, light or system theme |
-| `ScheduleCalculator.kt` | Dates of repeating schedules, and what is scheduled for the next 30 days |
+| `ScheduleCalculator.kt` | Dates of repeating schedules, and the expenses of the next 30 days |
 | `report/DateRanges.kt` | Turns periods into date ranges and ranges into chart buckets |
 | `report/ReportCalculator.kt` | Aggregations behind every report |
 | `report/ReportOptions.kt` | Report kinds and their options |

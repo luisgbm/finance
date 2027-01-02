@@ -1,8 +1,8 @@
 package com.luisgbm.finance.domain
 
+import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.RepeatFrequency
 import com.luisgbm.finance.domain.model.ScheduledTransaction
-import com.luisgbm.finance.domain.model.toEntryType
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -58,15 +58,14 @@ object ScheduleCalculator {
         projectOccurrences(schedule, LocalDateTime.MIN, end).map { maxOf(it, now) }
 
     /**
-     * What everything scheduled for the next [FORECAST_DAYS] days adds up to, overdue occurrences included.
-     * Transfers only move money around and don't count. Null if an exchange rate is missing.
+     * What the expenses scheduled for the next [FORECAST_DAYS] days add up to, overdue ones included. Null if an
+     * exchange rate is missing.
      */
-    fun netForecast(schedules: List<ScheduledTransaction>, rates: CurrencyRates, now: LocalDateTime): Money? =
+    fun expenseForecast(schedules: List<ScheduledTransaction>, rates: CurrencyRates, now: LocalDateTime): Money? =
         rates.total(
-            schedules.mapNotNull { schedule ->
-                val sign = schedule.categoryType?.toEntryType()?.sign ?: return@mapNotNull null
+            schedules.filter { it.categoryType == CategoryType.EXPENSE }.mapNotNull { schedule ->
                 val count = projectOccurrences(schedule, LocalDateTime.MIN, forecastEnd(now)).size
-                Money(sign * count * schedule.value, schedule.currency).takeIf { count > 0 }
+                Money(count * schedule.value, schedule.currency).takeIf { count > 0 }
             },
         )
 }

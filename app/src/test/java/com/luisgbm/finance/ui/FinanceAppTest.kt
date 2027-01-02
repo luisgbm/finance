@@ -260,8 +260,9 @@ class FinanceAppTest {
         screenshot("accounts")
         tap("Schedule")
         waitFor("Due")
-        // Overdue and July rent, and July salary.
-        waitFor("Next 30 days: $1,200.00")
+        // Overdue and July rent.
+        waitFor("$3,000.00")
+        compose.onNodeWithText("Next 30 days").assertIsDisplayed()
         screenshot("schedules")
         compose.onNodeWithText("Payment: 1 of 12", substring = true).assertExists()
         compose.onAllNodesWithText("$1,500.00").onFirst().performClick()
@@ -712,7 +713,7 @@ class FinanceAppTest {
         }
         tap("Schedule")
         waitFor("Original value: R$10.00", substring = true)
-        tap("$3.00")
+        compose.onNodeWithText("Original value: R$10.00", substring = true).performClick()
         waitForField("Value (USD)", "2.00")
         rates.offline = true
         tapIcon("Get today's exchange rate")

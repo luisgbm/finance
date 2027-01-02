@@ -2,7 +2,11 @@ package com.luisgbm.finance.ui.schedules
 
 import android.util.Log
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,8 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -47,6 +54,7 @@ import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.CategoryType
 import com.luisgbm.finance.domain.model.MovementKind
 import com.luisgbm.finance.domain.model.ScheduledTransaction
+import com.luisgbm.finance.ui.components.AmountLabel
 import com.luisgbm.finance.ui.components.EmptyMessage
 import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
@@ -76,8 +84,8 @@ data class ScheduleList(
     /** The schedules matching [filter], grouped by due day, soonest first. */
     val groups: List<ScheduleGroup>,
     val filter: EntryFilter,
-    /** What all schedules, matching or not, add up to in the next days. Null if an exchange rate is missing. */
-    val forecast: Money?,
+    /** All expenses of the next days, matching or not. Null if an exchange rate is missing. */
+    val upcomingExpenses: Money?,
 )
 
 @HiltViewModel
@@ -95,7 +103,7 @@ class SchedulesViewModel @Inject constructor(
             val groups = schedules.filter(filter::matches).groupBy { it.nextDate.toLocalDate() }.map { (date, group) ->
                 ScheduleGroup(date, date == now.toLocalDate(), group.map { ScheduleItem(it, it.nextDate <= now) })
             }
-            ScheduleList(groups, filter, ScheduleCalculator.netForecast(schedules, rates, now))
+            ScheduleList(groups, filter, ScheduleCalculator.expenseForecast(schedules, rates, now))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setFilter(filter: EntryFilter) {
@@ -132,9 +140,18 @@ fun SchedulesScreen(
     SearchBackHandler(filter, searchFocused, viewModel::setFilter)
     FinanceScaffold(
         title = "Scheduled transactions",
-        // Never missing, so that the title doesn't move once the amount is known.
-        subtitle = "Next $FORECAST_DAYS days: " +
-            list?.let { it.forecast?.let(::formatMoney) ?: UNKNOWN_AMOUNT }.orEmpty(),
+        subtitle = {
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                Text("Next $FORECAST_DAYS days", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(8.dp))
+                // Never missing, so that the title doesn't move once the amount is known.
+                AmountLabel(
+                    list?.let { it.upcomingExpenses?.let(::formatMoney) ?: UNKNOWN_AMOUNT }.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    padding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        },
         actions = {
             IconButton(onClick = onAdd) {
                 Icon(Icons.Filled.Add, contentDescription = "New scheduled transaction")

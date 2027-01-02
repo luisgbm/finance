@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +60,7 @@ import com.luisgbm.finance.domain.TimeTicker
 import com.luisgbm.finance.domain.formatMoney
 import com.luisgbm.finance.domain.model.EntryType
 import com.luisgbm.finance.domain.model.LedgerEntry
+import com.luisgbm.finance.ui.components.AmountLabel
 import com.luisgbm.finance.ui.components.EmptyMessage
 import com.luisgbm.finance.ui.components.EntrySearchBar
 import com.luisgbm.finance.ui.components.FinanceScaffold
@@ -137,15 +137,7 @@ fun LedgerScreen(
         title = ledger?.account?.name.orEmpty(),
         onBack = onBack,
         actions = {
-            ledger?.let {
-                Surface(shape = CircleShape) {
-                    Text(
-                        formatMoney(it.total, it.account.currency),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
+            ledger?.let { AmountLabel(formatMoney(it.total, it.account.currency)) }
             IconButton(onClick = { onAdd(viewModel.accountId) }) {
                 Icon(Icons.Filled.Add, contentDescription = "New transaction")
             }

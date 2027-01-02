@@ -83,7 +83,7 @@ of times.
 - **Dates are measured from the first one**, not from the previous one. A monthly schedule starting on
   31 January falls on the last day of February and returns to 31 March.
 - It is **due** when its next date and time have passed. The Schedule tab shows how many are due.
-- Nothing is recorded automatically. The user has to pay each occurrence.
+- Nothing is recorded automatically. The user has to pay or skip each occurrence.
 - The Schedule tab's title shows what the **next 30 days** add up to: scheduled income minus expenses, overdue
   occurrences included. Transfers don't count, and a search doesn't change it. It is in the currency of those
   schedules if they share one, otherwise in the main currency.
@@ -97,12 +97,15 @@ can be changed. Saving does two things in one database transaction:
 Changes made while paying apply to that entry only. An occurrence can be paid before it is due, and can be
 recorded as pending.
 
-**Editing** a repeating schedule keeps the payments already made. The date in the form is that of its first
+**Skipping** moves the schedule on in the same way but records nothing. A skipped occurrence counts towards the
+total number of times. Skipping the last one removes the schedule, so the app asks first.
+
+**Editing** a repeating schedule keeps the payments already made and skipped. The date in the form is that of its first
 occurrence.
 
 - Changing that date, the frequency or the interval starts it over, with a payment count of zero. The form warns
   about this.
-- The total number of times has to be more than what is already paid.
+- The total number of times has to be more than what is already paid or skipped.
 - Turning repetition off leaves only the next occurrence.
 
 ## Currencies

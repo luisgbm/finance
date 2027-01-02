@@ -1,5 +1,6 @@
 package com.luisgbm.finance.ui.schedules
 
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -10,6 +11,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -19,10 +22,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,10 +62,12 @@ import com.luisgbm.finance.ui.theme.LocalFinanceColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class ScheduleItem(val schedule: ScheduledTransaction, val isDue: Boolean)
 data class ScheduleGroup(val date: LocalDate, val isToday: Boolean, val items: List<ScheduleItem>)
@@ -76,7 +83,7 @@ data class ScheduleList(
 @HiltViewModel
 class SchedulesViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
-    repository: ScheduleRepository,
+    private val repository: ScheduleRepository,
     currencies: CurrencyRepository,
     ticker: TimeTicker,
 ) : ViewModel() {
@@ -93,6 +100,18 @@ class SchedulesViewModel @Inject constructor(
 
     fun setFilter(filter: EntryFilter) {
         savedStateHandle[FILTER] = filter
+    }
+
+    fun skip(schedule: ScheduledTransaction) {
+        viewModelScope.launch {
+            try {
+                repository.skip(schedule.id, schedule.nextDate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Finance", "Could not skip schedule ${schedule.id}", e)
+            }
+        }
     }
 
     private companion object {
@@ -132,13 +151,18 @@ fun SchedulesScreen(
             if (searchFocused && filter.query.isBlank()) {
                 item(key = "help") { SearchHelp() }
             } else {
-                schedules(current, onEdit, onPay)
+                schedules(current, onEdit, onPay, viewModel::skip)
             }
         }
     }
 }
 
-private fun LazyListScope.schedules(list: ScheduleList, onEdit: (Long) -> Unit, onPay: (Long) -> Unit) {
+private fun LazyListScope.schedules(
+    list: ScheduleList,
+    onEdit: (Long) -> Unit,
+    onPay: (Long) -> Unit,
+    onSkip: (ScheduledTransaction) -> Unit,
+) {
     if (list.groups.isEmpty()) {
         item {
             EmptyMessage(
@@ -153,13 +177,18 @@ private fun LazyListScope.schedules(list: ScheduleList, onEdit: (Long) -> Unit, 
     list.groups.forEach { group ->
         item(key = group.date.toString()) { SectionTitle(if (group.isToday) "Today" else group.date.display()) }
         items(group.items, key = { it.schedule.id }) { item ->
-            ScheduleCard(item, onEdit = { onEdit(item.schedule.id) }, onPay = { onPay(item.schedule.id) })
+            ScheduleCard(
+                item,
+                onEdit = { onEdit(item.schedule.id) },
+                onPay = { onPay(item.schedule.id) },
+                onSkip = { onSkip(item.schedule) },
+            )
         }
     }
 }
 
 @Composable
-private fun ScheduleCard(item: ScheduleItem, onEdit: () -> Unit, onPay: () -> Unit) {
+private fun ScheduleCard(item: ScheduleItem, onEdit: () -> Unit, onPay: () -> Unit, onSkip: () -> Unit) {
     val schedule = item.schedule
     val colors = LocalFinanceColors.current
     OutlinedCard(onClick = onPay, modifier = Modifier.fillMaxWidth()) {
@@ -181,7 +210,7 @@ private fun ScheduleCard(item: ScheduleItem, onEdit: () -> Unit, onPay: () -> Un
                 )
             },
             supportingContent = { LabeledLines(schedule.details()) },
-            trailingContent = { ScheduleMenu(onEdit, onPay) },
+            trailingContent = { ScheduleMenu(schedule.isLast, onEdit, onPay, onSkip) },
         )
     }
 }
@@ -206,8 +235,25 @@ private fun ScheduledTransaction.details(): List<Pair<String, String>> = buildLi
 }
 
 @Composable
-private fun ScheduleMenu(onEdit: () -> Unit, onPay: () -> Unit) {
+private fun ScheduleMenu(isLast: Boolean, onEdit: () -> Unit, onPay: () -> Unit, onSkip: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var confirmingSkip by rememberSaveable { mutableStateOf(false) }
+    if (confirmingSkip) {
+        AlertDialog(
+            onDismissRequest = { confirmingSkip = false },
+            title = { Text("Skip and remove?") },
+            text = { Text("Nothing is left of this schedule after skipping, so it will be removed. This can't be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingSkip = false
+                        onSkip()
+                    },
+                ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmingSkip = false }) { Text("Cancel") } },
+        )
+    }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -225,6 +271,14 @@ private fun ScheduleMenu(onEdit: () -> Unit, onPay: () -> Unit) {
                 onClick = {
                     open = false
                     onPay()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Skip") },
+                leadingIcon = { Icon(Icons.Filled.SkipNext, contentDescription = null) },
+                onClick = {
+                    open = false
+                    if (isLast) confirmingSkip = true else onSkip()
                 },
             )
         }

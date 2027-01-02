@@ -50,7 +50,7 @@ data class EntryForm(
     /** The schedule being edited, as it was saved. */
     val saved: ScheduledTransaction? = null,
 ) {
-    /** Occurrences of the schedule being edited that have been paid. */
+    /** Occurrences of the schedule being edited that have been paid or skipped. */
     private val paid: Int get() = saved?.currentRepeatCount ?: 0
 
     /** Saving would forget the payments already made, because the schedule's dates change. */
@@ -139,7 +139,7 @@ data class EntryForm(
                 validateCount(EntryField.END_AFTER, "End After Repetitions", endAfter)
                 val total = endAfter.trim().toIntOrNull()
                 if (total != null && total in 1..paid && !startsOver) {
-                    put(EntryField.END_AFTER, "Must be more than the $paid already paid")
+                    put(EntryField.END_AFTER, "Must be more than the $paid already paid or skipped")
                 }
             }
         }

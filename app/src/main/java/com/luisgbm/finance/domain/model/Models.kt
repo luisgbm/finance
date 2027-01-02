@@ -128,7 +128,7 @@ data class ScheduledTransaction(
     val repeatInterval: Int?,
     val infiniteRepeat: Boolean?,
     val endAfterRepeats: Int?,
-    /** Occurrences already paid. */
+    /** Occurrences already paid or skipped. */
     val currentRepeatCount: Int?,
     val nextDate: LocalDateTime,
     /** That of the account, or of the one a transfer comes from. */
@@ -139,6 +139,10 @@ data class ScheduledTransaction(
     val destinationValue: Long? = null,
     val exchangeRate: Double? = null,
 ) {
+    /** Nothing is left of it after the next occurrence. */
+    val isLast: Boolean
+        get() = !repeat || (infiniteRepeat != true && (currentRepeatCount ?: 0) + 1 >= (endAfterRepeats ?: 0))
+
     /** What a transfer adds to the account it goes to, in that account's currency. */
     val receivedValue: Long get() = destinationValue ?: value
 

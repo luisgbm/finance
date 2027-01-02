@@ -73,7 +73,7 @@ and the "Today" heading right while the app stays open.
 | `CategoryRepository` | Categories |
 | `CurrencyRepository` | The user's currencies, today's rate, daily refresh of stored rates |
 | `LedgerRepository` | Recorded transactions and transfers |
-| `ScheduleRepository` | Schedules, and paying them |
+| `ScheduleRepository` | Schedules, and paying or skipping them |
 | `ReportRepository` | Loads what a report needs, converts it to one currency and runs the calculation |
 | `ReportOptionsRepository` | Each report's last options, as JSON in DataStore |
 | `ThemeRepository` | The chosen theme, in the same DataStore |

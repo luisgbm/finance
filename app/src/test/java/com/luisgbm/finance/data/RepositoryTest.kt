@@ -402,6 +402,25 @@ class RepositoryTest {
     }
 
     @Test
+    fun `skipping moves a schedule on without recording anything`() = runBlocking {
+        val a = accounts.create("A")
+        val rent = categories.create("Rent", CategoryType.EXPENSE)
+        val first = dt("2024-01-31T10:00:00")
+        val id = schedules.create(
+            transaction(100, "2024-01-31T10:00:00", a, rent), RepeatRule(RepeatFrequency.MONTHS, 1, endAfter = 2),
+        )
+        assertEquals(false, schedules.schedules.first().single().isLast)
+        repeat(2) { schedules.skip(id, first) }
+        val next = schedules.schedules.first().single()
+        assertEquals("only once per occurrence", 1 to dt("2024-02-29T10:00:00"), next.currentRepeatCount to next.nextDate)
+        assertEquals(true, next.isLast)
+        schedules.skip(id, next.nextDate)
+        assertEquals(0, schedules.schedules.first().size)
+        assertEquals(0, ledger.allEntries().first().size)
+        assertEquals(0, balance(a))
+    }
+
+    @Test
     fun `paying a one-off transfer moves money and removes it`() = runBlocking {
         val a = accounts.create("A")
         val b = accounts.create("B")

@@ -857,6 +857,32 @@ class FinanceAppTest {
     }
 
     @Test
+    fun `an occurrence can be skipped from the menu`() {
+        seed()
+        tap("Schedule")
+        waitFor("Due")
+        compose.onAllNodes(hasContentDescription("More options")).onFirst().performClick()
+        waitFor("Skip")
+        screenshot("schedule-menu")
+        tap("Skip")
+        waitFor("Payment: 2 of 12", substring = true)
+        assertGone("Due")
+
+        // The transfer happens only once, and is now the first in the list.
+        compose.onAllNodes(hasContentDescription("More options")).onFirst().performClick()
+        tap("Skip")
+        waitFor("Skip and remove?")
+        screenshot("schedule-skip-last")
+        tap("Cancel")
+        compose.onNodeWithText("$800.00").assertExists()
+        compose.onAllNodes(hasContentDescription("More options")).onFirst().performClick()
+        tap("Skip")
+        tap("Remove")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("$800.00").fetchSemanticsNodes().isEmpty() }
+        assertEquals("nothing was recorded", 72, runBlocking { ledger.allEntries().first().size })
+    }
+
+    @Test
     fun `deleting the last account ends editing`() {
         runBlocking { accounts.create("Old") }
         waitFor("Old")

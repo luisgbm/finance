@@ -7,9 +7,10 @@ import com.luisgbm.finance.data.local.ScheduledTransactionEntity
 import com.luisgbm.finance.domain.ScheduleCalculator
 import com.luisgbm.finance.domain.model.EntryDraft
 import com.luisgbm.finance.domain.model.Movement
-import com.luisgbm.finance.domain.model.RepeatRule
 import com.luisgbm.finance.domain.model.MovementKind
+import com.luisgbm.finance.domain.model.RepeatRule
 import com.luisgbm.finance.domain.model.ScheduledTransaction
+import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +27,7 @@ class ScheduleRepository @Inject constructor(
     suspend fun create(draft: EntryDraft, rule: RepeatRule?): Long = dao.insert(newEntity(0, draft, rule))
 
     /**
-     * Replaces the schedule. Payments already made still count, unless its first date, frequency or interval
+     * Replaces the schedule. Occurrences already paid or skipped still count, unless its first date, frequency or interval
      * changes: then its dates are different ones, and it starts over. If it no longer repeats, only the next
      * occurrence is left.
      */
@@ -59,9 +60,21 @@ class ScheduleRepository @Inject constructor(
             "Payment does not match the kind of schedule $id"
         }
         ledger.create(payment)
+        advance(schedule)
+    }
+
+    /**
+     * Like [pay], but records nothing. Does nothing if the next occurrence is no longer the one on [date], so
+     * that a double tap can't skip two.
+     */
+    suspend fun skip(id: Long, date: LocalDateTime) = database.withTransaction {
+        val schedule = dao.get(id)
+        if (schedule?.nextDate == date) advance(schedule)
+    }
+
+    private suspend fun advance(schedule: ScheduledTransactionEntity) {
         val next = schedule.advanced()
-        if (next == null) dao.delete(id) else dao.update(next)
-        Unit
+        if (next == null) dao.delete(schedule.id) else dao.update(next)
     }
 
     private fun ScheduledTransactionEntity.advanced(): ScheduledTransactionEntity? {

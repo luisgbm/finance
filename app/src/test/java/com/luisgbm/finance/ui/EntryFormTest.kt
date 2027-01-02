@@ -73,7 +73,7 @@ class EntryFormTest {
         val form = EntryForm.of(schedule("2024-01-01T00:00", frequency = RepeatFrequency.MONTHS, total = 12, paid = 5))
         assertEquals(emptyMap<EntryField, String>(), form.validate())
         assertEquals(false, form.copy(description = "New", endAfter = "6").startsOver)
-        assertEquals("Must be more than the 5 already paid", form.copy(endAfter = "5").validate()[EntryField.END_AFTER])
+        assertEquals("Must be more than the 5 already paid or skipped", form.copy(endAfter = "5").validate()[EntryField.END_AFTER])
         val changed = form.copy(interval = "2", endAfter = "5")
         assertEquals(true, changed.startsOver)
         assertEquals(emptyMap<EntryField, String>(), changed.validate())
